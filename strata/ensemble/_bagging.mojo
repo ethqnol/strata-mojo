@@ -1,4 +1,5 @@
 from std.math import isnan, isinf
+from ..core.matrix import Matrix
 from ..utils.random import PRNG
 from ..exceptions.errors import InvalidParameterError
 
@@ -106,4 +107,36 @@ def sorted_copy(indices: List[Int]) -> List[Int]:
     """Returns an ascending-sorted copy of `indices`."""
     var out = indices.copy()
     sort(out)
+    return out^
+
+
+def gather[
+    dtype: DType
+](X: Matrix[dtype], rows: List[Int], cols: List[Int]) -> Matrix[dtype]:
+    """Builds the submatrix `X[rows][:, cols]` in a single pass.
+
+    Indices must already be in range; they are taken in the given order.
+    """
+    var n_r = len(rows)
+    var n_c = len(cols)
+    var out = Matrix[dtype](n_r, n_c)
+    for i in range(n_r):
+        var src = rows[i] * X.cols
+        var dst = i * n_c
+        for j in range(n_c):
+            out.data[dst + j] = X.data[src + cols[j]]
+    return out^
+
+
+def gather_cols[
+    dtype: DType
+](X: Matrix[dtype], cols: List[Int]) -> Matrix[dtype]:
+    """Builds the submatrix `X[:, cols]` keeping every row."""
+    var n_c = len(cols)
+    var out = Matrix[dtype](X.rows, n_c)
+    for i in range(X.rows):
+        var src = i * X.cols
+        var dst = i * n_c
+        for j in range(n_c):
+            out.data[dst + j] = X.data[src + cols[j]]
     return out^
