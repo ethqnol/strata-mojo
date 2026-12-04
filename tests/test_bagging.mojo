@@ -182,6 +182,65 @@ def test_single_draw_members_average_drawn_targets() raises:
 
 
 # ---------------------------------------------------------------------------
+# Draw bookkeeping invariants
+# ---------------------------------------------------------------------------
+
+
+def test_draw_invariants_all_bootstrap_modes() raises:
+    # N=8, D=6, max_samples=0.75 -> n_draw=6; max_features=0.5 -> n_feat=3.
+    var X = Matrix[F64](8, 6, 0.0)
+    var y = List[Float64](capacity=8)
+    for i in range(8):
+        for j in range(6):
+            X[i, j] = Float64((i + 1) * (j + 2) % 7)
+        y.append(Float64(i))
+
+    for mode in range(4):
+        var boot = mode % 2 == 0
+        var boot_feat = mode >= 2
+        var bag = BaggingRegressor[TreeR](
+            TreeR(),
+            n_estimators=20,
+            max_samples=0.75,
+            max_features=0.5,
+            bootstrap=boot,
+            bootstrap_features=boot_feat,
+            random_state=21,
+        )
+        bag.fit(X, y)
+        assert_equal(len(bag.estimators_), 20)
+        assert_equal(len(bag.estimators_samples_), 20)
+        assert_equal(len(bag.estimators_features_), 20)
+
+        var any_dup_sample = False
+        var any_dup_feat = False
+        for m in range(20):
+            var s = bag.estimators_samples_[m].copy()
+            var f = bag.estimators_features_[m].copy()
+            assert_equal(len(s), 6)
+            assert_equal(len(f), 3)
+            assert_equal(bag.estimators_[m].n_features_in_, 3)
+            for k in range(6):
+                assert_true(s[k] >= 0 and s[k] < 8)
+            for k in range(3):
+                assert_true(f[k] >= 0 and f[k] < 6)
+                if k > 0:
+                    # Stored ascending; strictly so without replacement.
+                    assert_true(f[k] >= f[k - 1])
+                    if f[k] == f[k - 1]:
+                        any_dup_feat = True
+            sort(s)
+            for k in range(1, 6):
+                if s[k] == s[k - 1]:
+                    any_dup_sample = True
+        # Without replacement: never a duplicate. With replacement: P(no
+        # duplicate in any of 20 members) is ~1e-22 for samples, ~8e-6 for
+        # features, so a duplicate-free result means no replacement happened.
+        assert_equal(any_dup_sample, boot)
+        assert_equal(any_dup_feat, boot_feat)
+
+
+# ---------------------------------------------------------------------------
 # Out-of-bag estimates
 # ---------------------------------------------------------------------------
 
