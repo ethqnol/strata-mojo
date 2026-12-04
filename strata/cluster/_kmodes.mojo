@@ -2,7 +2,9 @@ from ..core.matrix import Matrix
 from ..utils.random import PRNG, permutation
 
 
-def _lower_bound(values: List[Float64], target: Float64) -> Int:
+def _lower_bound[
+    dtype: DType
+](values: List[Scalar[dtype]], target: Scalar[dtype]) -> Int:
     """Return the first index whose sorted value is >= target."""
     var lo = 0
     var hi = len(values)
@@ -17,8 +19,15 @@ def _lower_bound(values: List[Float64], target: Float64) -> Int:
 
 def _encode_categories[
     dtype: DType
-](X: Matrix[dtype], mut codes: List[Int], mut categories: List[List[Float64]]):
+](
+    X: Matrix[dtype],
+    mut codes: List[Int],
+    mut categories: List[List[Scalar[dtype]]],
+):
     """Replace every value by its rank among the distinct values of its column.
+
+    Values are compared in their own dtype, so no two distinct inputs share a
+    code.
 
     Args:
         X: Categorical matrix of shape $(N, D)$.
@@ -28,18 +37,23 @@ def _encode_categories[
     var n = X.rows
     var d = X.cols
     codes = List[Int](length=n * d, fill=0)
-    categories = List[List[Float64]](capacity=d)
+    categories = List[List[Scalar[dtype]]](capacity=d)
+
+    @parameter
+    def _less(a: Scalar[dtype], b: Scalar[dtype]) -> Bool:
+        return Bool(a < b)
+
     for j in range(d):
-        var col = List[Float64](capacity=n)
+        var col = List[Scalar[dtype]](capacity=n)
         for i in range(n):
-            col.append(Float64(X[i, j]))
-        sort(col)
-        var uniq = List[Float64]()
+            col.append(X[i, j])
+        sort[_less](col)
+        var uniq = List[Scalar[dtype]]()
         for i in range(n):
             if len(uniq) == 0 or col[i] != uniq[len(uniq) - 1]:
                 uniq.append(col[i])
         for i in range(n):
-            codes[i * d + j] = _lower_bound(uniq, Float64(X[i, j]))
+            codes[i * d + j] = _lower_bound(uniq, X[i, j])
         categories.append(uniq^)
 
 

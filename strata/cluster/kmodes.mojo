@@ -1,3 +1,4 @@
+from std.math import isinf
 from ..base.estimator import Clusterer
 from ..core.matrix import Matrix
 from ..utils.validation import (
@@ -63,6 +64,8 @@ struct KModes[compute_dtype: DType = DType.float64](
 
     Raises:
         InvalidParameterError: If n_clusters, max_iter, or n_init is < 1, or init is unknown.
+            Also raised by fit when distinct values of a column would become
+            equal, or overflow, in compute_dtype.
 
     Examples:
         ```mojo
@@ -173,17 +176,39 @@ struct KModes[compute_dtype: DType = DType.float64](
 
         Raises:
             DimensionMismatchError: If X is empty.
-            InvalidParameterError: If X contains NaN or Inf.
+            InvalidParameterError: If X contains NaN or Inf, or distinct values
+                of a column become equal or overflow in compute_dtype.
         """
         check_array[in_dtype](X)
-        var X_comp = X.cast[Self.compute_dtype]()
-        var n = X_comp.rows
-        var d = X_comp.cols
+        var n = X.rows
+        var d = X.cols
         var k = self.n_clusters
 
         var codes = List[Int]()
-        var categories = List[List[Float64]]()
-        _encode_categories(X_comp, codes, categories)
+        var raw_categories = List[List[Scalar[in_dtype]]]()
+        _encode_categories(X, codes, raw_categories)
+
+        # Each distinct input value must stay distinct, and finite, once
+        # stored in compute_dtype; otherwise categories would silently merge.
+        var categories = List[List[Scalar[Self.compute_dtype]]](capacity=d)
+        for j in range(d):
+            var col = List[Scalar[Self.compute_dtype]](
+                capacity=len(raw_categories[j])
+            )
+            for t in range(len(raw_categories[j])):
+                var v = raw_categories[j][t].cast[Self.compute_dtype]()
+                if isinf(v) or (t > 0 and v == col[t - 1]):
+                    raise InvalidParameterError.error(
+                        "X",
+                        "column "
+                        + String(j)
+                        + " has category values that are not distinct in"
+                        " compute_dtype "
+                        + String(Self.compute_dtype)
+                        + "; re-encode them as small integers",
+                    )
+                col.append(v)
+            categories.append(col^)
 
         var n_categories = List[Int](capacity=d)
         var offsets = List[Int](capacity=d)
@@ -254,9 +279,7 @@ struct KModes[compute_dtype: DType = DType.float64](
         for c in range(k):
             for j in range(d):
                 var code = best_centroids[c * d + j]
-                centroids[c, j] = Scalar[Self.compute_dtype](
-                    categories[j][code]
-                )
+                centroids[c, j] = categories[j][code]
 
         self.cluster_centroids_ = centroids^
         self.labels_ = best_labels^

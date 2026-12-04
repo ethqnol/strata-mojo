@@ -303,6 +303,34 @@ def test_kmodes_float32() raises:
     assert_true(km.labels_[0] != km.labels_[5])
 
 
+def test_kmodes_integer_input_is_exact() raises:
+    # Integer codes are matched exactly, and casting must not merge them.
+    var X = _three_groups().cast[DType.int64]()
+    var km = KModes(n_clusters=3)
+    km.fit(X)
+    assert_equal(km.cost_, 3.0)
+    assert_equal(km.cluster_centroids_[km.labels_[5], 2], 5.0)
+
+    # 2^60 and 2^60 + 1 are distinct int64 categories but equal as float64.
+    var big = Matrix[DType.int64](4, 1)
+    for i in range(4):
+        big[i, 0] = Int64(1 << 60) + Int64(i % 2)
+    var km_big = KModes(n_clusters=2)
+    with assert_raises(contains="not distinct"):
+        km_big.fit(big)
+
+    # 2^24 and 2^24 + 1 collide in float32.
+    var near = Matrix[DType.float64](4, 1)
+    for i in range(4):
+        near[i, 0] = 16777216.0 + Float64(i % 2)
+    var km32 = KModes[DType.float32](n_clusters=2)
+    with assert_raises(contains="not distinct"):
+        km32.fit(near)
+    var km64 = KModes(n_clusters=2)
+    km64.fit(near)
+    assert_true(km64.labels_[0] != km64.labels_[1])
+
+
 def test_kmodes_errors() raises:
     with assert_raises():
         _ = KModes(n_clusters=0)
