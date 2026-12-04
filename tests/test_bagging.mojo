@@ -97,6 +97,49 @@ def _linear_data(n: Int, start: Float64) -> Tuple[Matrix[F64], List[Float64]]:
 # ---------------------------------------------------------------------------
 
 
+def _encode(y: List[Scalar[DType.int32]], classes: List[Int]) -> List[Int]:
+    var out = List[Int](capacity=len(y))
+    for i in range(len(y)):
+        for k in range(len(classes)):
+            if classes[k] == Int(y[i]):
+                out.append(k)
+                break
+    return out^
+
+
+def _member_aligned_proba(
+    bag: BaggingClassifier[TreeC],
+    m: Int,
+    X: Matrix[F64],
+    y_enc: List[Int],
+) raises -> Matrix[F64]:
+    """Member `m`'s proba on X widened to K columns by the classes it drew."""
+    var K = bag.n_classes_
+    var present = List[Bool](capacity=K)
+    for _ in range(K):
+        present.append(False)
+    for s in range(len(bag.estimators_samples_[m])):
+        present[y_enc[bag.estimators_samples_[m][s]]] = True
+    var seen = List[Int]()
+    for k in range(K):
+        if present[k]:
+            seen.append(k)
+
+    # Members must be trained on encoded labels 0..K-1.
+    assert_equal(len(bag.estimators_[m].classes_), len(seen))
+    for j in range(len(seen)):
+        assert_equal(bag.estimators_[m].classes_[j], seen[j])
+
+    var Xs = X.select_columns(bag.estimators_features_[m])
+    var p = bag.estimators_[m].predict_proba(Xs)
+    assert_equal(p.cols, len(seen))
+    var out = Matrix[F64](X.rows, K, 0.0)
+    for i in range(X.rows):
+        for j in range(len(seen)):
+            out[i, seen[j]] = p[i, j]
+    return out^
+
+
 def _member_pred(
     bag: BaggingRegressor[TreeR], m: Int, X: Matrix[F64]
 ) raises -> List[Float64]:
@@ -109,6 +152,14 @@ def _contains(xs: List[Int], v: Int) -> Bool:
         if xs[i] == v:
             return True
     return False
+
+
+def _argmax_row(P: Matrix[F64], i: Int) -> Int:
+    var best = 0
+    for k in range(1, P.cols):
+        if P[i, k] > P[i, best]:
+            best = k
+    return best
 
 
 def _assert_lists_equal(a: List[Int], b: List[Int]) raises:
@@ -233,6 +284,53 @@ def test_regressor_linear_base_exact_under_resampling() raises:
 # ---------------------------------------------------------------------------
 # Ensemble aggregation oracles
 # ---------------------------------------------------------------------------
+
+
+def test_classifier_proba_aligns_members_missing_classes() raises:
+    # max_samples=0.5 -> 6 draws of 13: most members miss the single class-10
+    # row, so their proba has fewer columns and must be re-aligned.
+    var data = _rare_class_data()
+    var X_test = _rare_class_test_points()
+    var bag = BaggingClassifier[TreeC](
+        TreeC(random_state=5),
+        n_estimators=7,
+        max_samples=0.5,
+        max_features=0.5,
+        bootstrap=True,
+        bootstrap_features=True,
+        random_state=3,
+    )
+    bag.fit(data[0], data[1])
+    _assert_lists_equal(bag.classes_, [-1, 5, 10])
+    var y_enc = _encode(data[1], bag.classes_)
+
+    var missed = 0
+    for m in range(7):
+        if not _contains(bag.estimators_samples_[m], 12):
+            missed += 1
+    assert_true(missed > 0)
+
+    var Xs = [data[0].copy(), X_test.copy()]
+    for t in range(2):
+        var expected = Matrix[F64](Xs[t].rows, 3, 0.0)
+        for m in range(7):
+            var pm = _member_aligned_proba(bag, m, Xs[t], y_enc)
+            for i in range(Xs[t].rows):
+                for k in range(3):
+                    expected[i, k] += pm[i, k]
+        var proba = bag.predict_proba(Xs[t])
+        var pred = bag.predict(Xs[t])
+        assert_equal(proba.rows, Xs[t].rows)
+        assert_equal(proba.cols, 3)
+        for i in range(Xs[t].rows):
+            var row_sum = 0.0
+            for k in range(3):
+                assert_almost_equal(
+                    proba[i, k], expected[i, k] / 7.0, atol=1e-12
+                )
+                row_sum += proba[i, k]
+            assert_almost_equal(row_sum, 1.0, atol=1e-12)
+            assert_equal(pred[i], bag.classes_[_argmax_row(proba, i)])
 
 
 def test_regressor_predict_is_member_mean_with_feature_subsets() raises:
