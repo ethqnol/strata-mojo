@@ -1,4 +1,4 @@
-from std.math import inf
+from std.math import inf, isinf, isnan
 from ..core.matrix import Matrix
 from ..exceptions.errors import InvalidParameterError
 from ..neighbors.kd_tree import KDTree
@@ -20,9 +20,32 @@ comptime _MINKOWSKI = 4
 comptime _COSINE = 5
 
 
+def _validate_metric(metric: String, p: Float64) raises:
+    """Check a metric name, and that a Minkowski order is finite and >= 1."""
+    _validate_metric_and_p(metric, p)
+    if metric == "minkowski" and (isnan(p) or isinf(p)):
+        raise InvalidParameterError.error(
+            "p", "minkowski distance requires a finite p, got " + String(p)
+        )
+
+
+def _check_finite_after_cast[
+    dtype: DType
+](X: Matrix[dtype], caller: String) raises:
+    """Reject inputs whose values overflow the estimator's compute_dtype."""
+    for i in range(X.rows * X.cols):
+        if isinf(X.data[i]):
+            raise InvalidParameterError.error(
+                "X",
+                caller
+                + ": input values exceed the range of compute_dtype "
+                + String(dtype),
+            )
+
+
 def _metric_id(metric: String, p: Float64) raises -> Int:
     """Validate a metric name and map it to an integer id for hot loops."""
-    _validate_metric_and_p(metric, p)
+    _validate_metric(metric, p)
     if metric == "euclidean" or metric == "l2":
         return _EUCLIDEAN
     if metric == "sqeuclidean":
@@ -108,7 +131,7 @@ def _core_distances[
         algorithm: 'auto', 'kd_tree', or 'brute'.
 
     Returns:
-        List[Float64]: Core distance of each sample.
+        List[Float64]: Core distance of each sample, in float64 on both paths.
     """
     var n = X.rows
     var core = List[Float64](length=n, fill=0.0)
@@ -116,8 +139,9 @@ def _core_distances[
         algorithm == "auto" and _is_kdtree_metric(metric)
     )
     if use_kdtree:
-        var tree = KDTree[dtype](X, metric=metric)
-        var res = tree.query[dtype](X, k=k)
+        var X64 = X.cast[DType.float64]()
+        var tree = KDTree[DType.float64](X64, metric=metric)
+        var res = tree.query[DType.float64](X64, k=k)
         for i in range(n):
             core[i] = Float64(res[0][i, k - 1])
         return core^
@@ -127,6 +151,8 @@ def _core_distances[
     for i in range(n):
         for j in range(n):
             row[j] = 0.0 if i == j else _distance(X, i, X, j, metric_id, p)
+            if isnan(row[j]):
+                row[j] = inf[DType.float64]()
         sort(row)
         core[i] = row[k - 1]
     return core^

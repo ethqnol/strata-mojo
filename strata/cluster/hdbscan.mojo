@@ -10,10 +10,11 @@ from ..exceptions.errors import (
     InvalidParameterError,
     DimensionMismatchError,
 )
-from ..neighbors.distance import _validate_metric_and_p
 from ._density import (
     _metric_id,
+    _validate_metric,
     _validate_algorithm,
+    _check_finite_after_cast,
     _core_distances,
     _predict_within_radius,
 )
@@ -61,7 +62,8 @@ struct HDBSCAN[compute_dtype: DType = DType.float64](
             'cityblock', 'l1', 'chebyshev', 'infinity', 'max', 'minkowski',
             'cosine'). Default 'euclidean'.
         p: Order of the Minkowski metric when metric='minkowski'. Default 2.0.
-        alpha: Distance scaling in the mutual reachability distance. Default 1.0.
+        alpha: Divisor of pairwise distances (not core distances) in the mutual
+            reachability distance. Default 1.0.
         algorithm: Core-distance search ('auto', 'kd_tree', 'brute'). Default 'auto'.
         cluster_selection_method: 'eom' (excess of mass) or 'leaf'. Default 'eom'.
         allow_single_cluster: Whether the root may be selected as the only
@@ -171,7 +173,7 @@ struct HDBSCAN[compute_dtype: DType = DType.float64](
             raise InvalidParameterError.error(
                 "alpha", "alpha must be finite and > 0, got " + String(alpha)
             )
-        _validate_metric_and_p(metric, p)
+        _validate_metric(metric, p)
         _validate_algorithm(algorithm, metric)
         if (
             cluster_selection_method != "eom"
@@ -254,6 +256,7 @@ struct HDBSCAN[compute_dtype: DType = DType.float64](
             )
 
         var X_comp = X.cast[Self.compute_dtype]()
+        _check_finite_after_cast(X_comp, "HDBSCAN.fit")
         var core = _core_distances(
             X_comp, min_samples, self.metric, self.p, self.algorithm
         )
@@ -318,10 +321,11 @@ struct HDBSCAN[compute_dtype: DType = DType.float64](
     def predict[in_dtype: DType](self, X: Matrix[in_dtype]) raises -> List[Int]:
         """Assign new samples to the clusters of nearby training samples.
 
-        A query joins the cluster of the closest clustered training sample whose
-        core distance covers it, and is noise (-1) otherwise. This approximates
-        re-running HDBSCAN with the query added; clustered training samples keep
-        their labels.
+        A query $q$ joins the cluster of the closest clustered training sample
+        $s$ with $d(q, s) / \\alpha \\le c_k(s)$, so that its mutual
+        reachability to $s$ is just $s$'s core distance, and is noise (-1)
+        otherwise. This approximates re-running HDBSCAN with the query added;
+        clustered training samples keep their labels.
 
         Args:
             X: Query matrix of shape $(M, D)$.
@@ -341,11 +345,16 @@ struct HDBSCAN[compute_dtype: DType = DType.float64](
                 "X.cols == " + String(X.cols),
                 "HDBSCAN.predict",
             )
+        var X_comp = X.cast[Self.compute_dtype]()
+        _check_finite_after_cast(X_comp, "HDBSCAN.predict")
+        var radii = List[Float64](capacity=len(self._core_distances))
+        for s in range(len(self._core_distances)):
+            radii.append(self._core_distances[s] * self.alpha)
         return _predict_within_radius(
             self._fit_X,
             self.labels_,
-            self._core_distances,
-            X.cast[Self.compute_dtype](),
+            radii,
+            X_comp,
             self.metric,
             self.p,
         )

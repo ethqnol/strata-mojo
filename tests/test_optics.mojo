@@ -531,6 +531,18 @@ def test_optics_float32() raises:
         assert_equal(labels[i], 0 if i < 4 else 1)
 
 
+def test_optics_float32_core_distances_match_across_algorithms() raises:
+    # Core distances are kept in float64 whether or not a KDTree is used.
+    var X = _blobs_with_noise().cast[DType.float32]()
+    var kd = OPTICS[DType.float32](min_samples=4, algorithm="kd_tree")
+    var brute = OPTICS[DType.float32](min_samples=4, algorithm="brute")
+    kd.fit(X)
+    brute.fit(X)
+    for i in range(X.rows):
+        assert_equal(kd.core_distances_[i], brute.core_distances_[i])
+        assert_equal(kd.ordering_[i], brute.ordering_[i])
+
+
 def test_optics_errors() raises:
     with assert_raises():
         _ = OPTICS(min_samples=1)
@@ -548,6 +560,18 @@ def test_optics_errors() raises:
         _ = OPTICS(metric="cosine", algorithm="kd_tree")
     with assert_raises():
         _ = OPTICS(metric="hamming")
+    with assert_raises():
+        _ = OPTICS(metric="minkowski", p=nan[DType.float64]())
+    with assert_raises():
+        _ = OPTICS(metric="minkowski", p=inf[DType.float64]())
+    with assert_raises():
+        _ = OPTICS(cluster_method="dbscan", eps=nan[DType.float64]())
+
+    # Values that overflow float32 are rejected rather than becoming inf.
+    var huge = _column([0.0, 1.0, 1.0e300])
+    var narrow = OPTICS[DType.float32](min_samples=2)
+    with assert_raises(contains="compute_dtype"):
+        narrow.fit(huge)
 
     var X = _two_groups()
     var too_big = OPTICS(min_samples=9)

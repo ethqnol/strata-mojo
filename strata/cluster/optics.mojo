@@ -1,4 +1,4 @@
-from std.math import abs, inf, isinf, max, round
+from std.math import abs, inf, isinf, isnan, max, round
 from ..base.estimator import Clusterer
 from ..core.matrix import Matrix
 from ..utils.validation import (
@@ -10,11 +10,12 @@ from ..exceptions.errors import (
     InvalidParameterError,
     DimensionMismatchError,
 )
-from ..neighbors.distance import _validate_metric_and_p
 from ._density import (
     _metric_id,
     _distance,
+    _validate_metric,
     _validate_algorithm,
+    _check_finite_after_cast,
     _core_distances,
     _predict_within_radius,
 )
@@ -398,7 +399,7 @@ struct OPTICS[compute_dtype: DType = DType.float64](
             raise InvalidParameterError.error(
                 "max_eps", "max_eps must be >= 0, got " + String(max_eps)
             )
-        _validate_metric_and_p(metric, p)
+        _validate_metric(metric, p)
         if cluster_method != "xi" and cluster_method != "dbscan":
             raise InvalidParameterError.error(
                 "cluster_method",
@@ -406,6 +407,8 @@ struct OPTICS[compute_dtype: DType = DType.float64](
                 + cluster_method
                 + "'",
             )
+        if isnan(eps):
+            raise InvalidParameterError.error("eps", "eps must not be NaN")
         if eps > max_eps:
             raise InvalidParameterError.error(
                 "eps",
@@ -511,6 +514,7 @@ struct OPTICS[compute_dtype: DType = DType.float64](
             )
 
         var X_comp = X.cast[Self.compute_dtype]()
+        _check_finite_after_cast(X_comp, "OPTICS.fit")
         var metric_id = _metric_id(self.metric, self.p)
 
         var core = _core_distances(
@@ -630,6 +634,8 @@ struct OPTICS[compute_dtype: DType = DType.float64](
                 "OPTICS.predict",
             )
 
+        var X_comp = X.cast[Self.compute_dtype]()
+        _check_finite_after_cast(X_comp, "OPTICS.predict")
         var n = len(self.labels_)
         var radii = List[Float64](length=n, fill=-1.0)
         var eps = self._dbscan_eps()
@@ -645,7 +651,7 @@ struct OPTICS[compute_dtype: DType = DType.float64](
             self._fit_X,
             self.labels_,
             radii,
-            X.cast[Self.compute_dtype](),
+            X_comp,
             self.metric,
             self.p,
         )

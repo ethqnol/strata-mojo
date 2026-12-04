@@ -1,4 +1,4 @@
-from std.math import nan
+from std.math import inf, nan
 from std.testing import (
     TestSuite,
     assert_equal,
@@ -405,6 +405,23 @@ def test_hdbscan_predict() raises:
     assert_equal(q[4], -1)
 
 
+def test_hdbscan_predict_scales_distances_by_alpha() raises:
+    # Sample 1 (at 1.0) has core distance 1. A query at 2.0 is within it, but
+    # alpha=0.5 doubles the distance used in mutual reachability.
+    var X = _seven_points()
+    var plain = HDBSCAN(min_cluster_size=2, min_samples=2)
+    var scaled = HDBSCAN(min_cluster_size=2, min_samples=2, alpha=0.5)
+    plain.fit(X)
+    scaled.fit(X)
+    _assert_labels(scaled.labels_, plain.labels_)
+    var q = _column([2.0, 0.8])
+    var a = plain.predict(q)
+    var b = scaled.predict(q)
+    assert_equal(a[0], plain.labels_[1])
+    assert_equal(b[0], -1)
+    assert_equal(b[1], plain.labels_[1])
+
+
 def test_hdbscan_float32() raises:
     var X = _seven_points().cast[DType.float32]()
     var hdb = HDBSCAN[DType.float32](min_cluster_size=2, min_samples=1)
@@ -428,6 +445,12 @@ def test_hdbscan_errors() raises:
         _ = HDBSCAN(metric="cosine", algorithm="kd_tree")
     with assert_raises():
         _ = HDBSCAN(metric="hamming")
+    with assert_raises():
+        _ = HDBSCAN(metric="minkowski", p=inf[DType.float64]())
+
+    var narrow = HDBSCAN[DType.float32](min_cluster_size=2)
+    with assert_raises(contains="compute_dtype"):
+        narrow.fit(_column([0.0, 1.0, 1.0e300]))
 
     var one = HDBSCAN(min_cluster_size=2)
     with assert_raises():
