@@ -898,6 +898,33 @@ def test_regressor_invalid_hyperparameters_raise() raises:
     assert_false(small.is_fitted)
 
 
+def test_classifier_unfitted_dimension_and_input_errors() raises:
+    var data = _rare_class_data()
+    var clf = BaggingClassifier[TreeC](TreeC(), n_estimators=2)
+    assert_false(clf.is_fitted)
+
+    with assert_raises(contains="BaggingClassifier"):
+        _ = clf.predict(data[0])
+    with assert_raises(contains="NotFittedError"):
+        _ = clf.predict_proba(data[0])
+
+    # X / y length mismatch at fit.
+    var y_short: List[Scalar[DType.int32]] = [0, 1]
+    with assert_raises(contains="DimensionMismatchError"):
+        clf.fit(data[0], y_short)
+
+    clf.fit(data[0], data[1])
+    var X_wide = Matrix[F64](2, 5, 0.0)
+    with assert_raises(contains="DimensionMismatchError"):
+        _ = clf.predict(X_wide)
+    with assert_raises(contains="DimensionMismatchError"):
+        _ = clf.predict_proba(X_wide)
+    var X_nan = Matrix[F64](2, 4, 0.0)
+    X_nan[1, 2] = nan[F64]()
+    with assert_raises(contains="InvalidParameterError"):
+        _ = clf.predict(X_nan)
+
+
 def test_regressor_unfitted_dimension_and_input_errors() raises:
     var rdata = _reg_data()
     var reg = BaggingRegressor[TreeR](TreeR(), n_estimators=2)
