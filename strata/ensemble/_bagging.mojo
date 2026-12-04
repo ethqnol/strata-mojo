@@ -1,4 +1,5 @@
 from std.math import isnan, isinf
+from ..utils.random import PRNG
 from ..exceptions.errors import InvalidParameterError
 
 
@@ -71,3 +72,38 @@ def resolve_draw_counts(
     if n_feat > n_features:
         n_feat = n_features
     return (n_draw, n_feat)
+
+
+def draw_indices(
+    n_population: Int, n_draw: Int, replace: Bool, mut rng: PRNG
+) -> List[Int]:
+    """Draws `n_draw` indices from `[0, n_population)`.
+
+    With replacement each draw is uniform and independent, kept in draw order.
+    Without replacement selection sampling visits the population in order and
+    keeps each index with probability needed / remaining, so the result is
+    distinct and ascending; drawing the whole population returns `0..n-1`.
+    Requires `0 <= n_draw` and, without replacement, `n_draw <= n_population`.
+    """
+    var out = List[Int](capacity=n_draw)
+    if replace:
+        for _ in range(n_draw):
+            out.append(rng.next_int(n_population))
+        return out^
+
+    var needed = n_draw
+    for t in range(n_population):
+        if needed == 0:
+            break
+        var remaining = n_population - t
+        if rng.next_int(remaining) < needed:
+            out.append(t)
+            needed -= 1
+    return out^
+
+
+def sorted_copy(indices: List[Int]) -> List[Int]:
+    """Returns an ascending-sorted copy of `indices`."""
+    var out = indices.copy()
+    sort(out)
+    return out^
