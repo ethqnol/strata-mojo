@@ -456,6 +456,57 @@ def test_draw_invariants_all_bootstrap_modes() raises:
         assert_equal(any_dup_feat, boot_feat)
 
 
+def test_random_state_determinism_and_refit() raises:
+    var data = _rare_class_data()
+    var make = BaggingClassifier[TreeC](
+        TreeC(random_state=2),
+        n_estimators=5,
+        max_samples=0.7,
+        max_features=0.75,
+        bootstrap_features=True,
+        random_state=42,
+    )
+    var a = make.copy()
+    var b = make.copy()
+    a.fit(data[0], data[1])
+    b.fit(data[0], data[1])
+    for m in range(5):
+        _assert_lists_equal(a.estimators_samples_[m], b.estimators_samples_[m])
+        _assert_lists_equal(
+            a.estimators_features_[m], b.estimators_features_[m]
+        )
+    var pa = a.predict_proba(data[0])
+    var pb = b.predict_proba(data[0])
+    for i in range(13):
+        for k in range(3):
+            assert_equal(pa[i, k], pb[i, k])
+
+    # Refitting the same object reseeds: identical draws again.
+    var first = a.estimators_samples_.copy()
+    a.fit(data[0], data[1])
+    for m in range(5):
+        _assert_lists_equal(a.estimators_samples_[m], first[m])
+
+    # A different seed changes the draws.
+    var c = BaggingClassifier[TreeC](
+        TreeC(random_state=2),
+        n_estimators=5,
+        max_samples=0.7,
+        max_features=0.75,
+        bootstrap_features=True,
+        random_state=43,
+    )
+    c.fit(data[0], data[1])
+    var differs = False
+    for m in range(5):
+        var sa = a.estimators_samples_[m].copy()
+        var sc = c.estimators_samples_[m].copy()
+        for k in range(len(sa)):
+            if sa[k] != sc[k]:
+                differs = True
+    assert_true(differs)
+
+
 # ---------------------------------------------------------------------------
 # Out-of-bag estimates
 # ---------------------------------------------------------------------------
