@@ -200,6 +200,10 @@ def test_classifier_no_resampling_matches_base_tree() raises:
         _assert_lists_equal(s, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
         _assert_lists_equal(bag.estimators_features_[m], [0, 1, 2, 3])
 
+    # oob_score=False: NaN score and empty OOB container.
+    assert_true(isnan(bag.oob_score_))
+    assert_equal(bag.oob_decision_function_.rows, 0)
+
     var Xs = [data[0].copy(), X_test.copy()]
     for t in range(2):
         var p_base = base.predict_proba(Xs[t])
@@ -457,6 +461,56 @@ def test_draw_invariants_all_bootstrap_modes() raises:
 # ---------------------------------------------------------------------------
 
 
+def test_classifier_oob_matches_hand_computation() raises:
+    var data = _rare_class_data()
+    var bag = BaggingClassifier[TreeC](
+        TreeC(max_depth=2, random_state=8),
+        n_estimators=8,
+        max_features=0.75,
+        oob_score=True,
+        random_state=17,
+    )
+    bag.fit(data[0], data[1])
+    var y_enc = _encode(data[1], bag.classes_)
+
+    var expected = Matrix[F64](13, 3, 0.0)
+    var counts = List[Int](capacity=13)
+    for _ in range(13):
+        counts.append(0)
+    for m in range(8):
+        var pm = _member_aligned_proba(bag, m, data[0], y_enc)
+        for i in range(13):
+            if not _contains(bag.estimators_samples_[m], i):
+                counts[i] += 1
+                for k in range(3):
+                    expected[i, k] += pm[i, k]
+
+    var oob = bag.oob_decision_function_.copy()
+    assert_equal(oob.rows, 13)
+    assert_equal(oob.cols, 3)
+    var covered = 0
+    var correct = 0
+    for i in range(13):
+        if counts[i] == 0:
+            for k in range(3):
+                assert_true(isnan(oob[i, k]))
+            continue
+        covered += 1
+        var row_sum = 0.0
+        for k in range(3):
+            expected[i, k] /= Float64(counts[i])
+            assert_almost_equal(oob[i, k], expected[i, k], atol=1e-12)
+            row_sum += oob[i, k]
+        assert_almost_equal(row_sum, 1.0, atol=1e-12)
+        if _argmax_row(expected, i) == y_enc[i]:
+            correct += 1
+    assert_true(covered > 0)
+    assert_almost_equal(
+        bag.oob_score_, Float64(correct) / Float64(covered), atol=1e-12
+    )
+    assert_true(bag.oob_score_ >= 0.0 and bag.oob_score_ <= 1.0)
+
+
 def test_regressor_oob_matches_hand_computation() raises:
     var data = _reg_data()
     var bag = BaggingRegressor[TreeR](
@@ -504,6 +558,32 @@ def test_regressor_oob_matches_hand_computation() raises:
         ss_res += r * r
         ss_tot += d * d
     assert_almost_equal(bag.oob_score_, 1.0 - ss_res / ss_tot, atol=1e-10)
+
+
+def test_classifier_single_sample_single_feature_oob_uncovered() raises:
+    # N=1, D=1: every bootstrap contains the only row, so no OOB coverage.
+    # max_features=0.5 with D=1 still keeps one feature (floor to 1).
+    var X = Matrix[F64](1, 1, 3.0)
+    var y_c: List[Scalar[DType.int32]] = [7]
+    var clf = BaggingClassifier[TreeC](
+        TreeC(), n_estimators=4, max_features=0.5, oob_score=True
+    )
+    clf.fit(X, y_c)
+    assert_equal(clf.n_classes_, 1)
+    _assert_lists_equal(clf.classes_, [7])
+    for m in range(4):
+        _assert_lists_equal(clf.estimators_samples_[m], [0])
+        _assert_lists_equal(clf.estimators_features_[m], [0])
+    var X_new = Matrix[F64](2, 1, 3.0)
+    X_new[1, 0] = 100.0
+    _assert_lists_equal(clf.predict(X_new), [7, 7])
+    var p = clf.predict_proba(X_new)
+    assert_equal(p.cols, 1)
+    assert_equal(p[0, 0], 1.0)
+    assert_equal(p[1, 0], 1.0)
+    assert_true(isnan(clf.oob_score_))
+    assert_equal(clf.oob_decision_function_.rows, 1)
+    assert_true(isnan(clf.oob_decision_function_[0, 0]))
 
 
 def test_regressor_single_sample_single_feature_oob_uncovered() raises:

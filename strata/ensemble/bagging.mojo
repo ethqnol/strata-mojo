@@ -67,6 +67,10 @@ struct BaggingClassifier[
         estimators_features_: Ascending column indices used by each member.
         estimators_classes_: Ascending encoded classes present in each member's
             sample; column $j$ of a member's probabilities belongs to entry $j$.
+        oob_score_: Out-of-bag accuracy, or NaN when oob_score=False or no row
+            was left out of every member.
+        oob_decision_function_: Out-of-bag class probabilities of shape
+            $(N, K)$; rows never left out are NaN. Empty when oob_score=False.
         is_fitted: Boolean flag indicating if estimator has been fitted.
 
     Examples:
@@ -99,6 +103,8 @@ struct BaggingClassifier[
     var estimators_samples_: List[List[Int]]
     var estimators_features_: List[List[Int]]
     var estimators_classes_: List[List[Int]]
+    var oob_score_: Float64
+    var oob_decision_function_: Matrix[Self.compute_dtype]
 
     def __init__(
         out self,
@@ -148,6 +154,8 @@ struct BaggingClassifier[
         self.estimators_samples_ = List[List[Int]]()
         self.estimators_features_ = List[List[Int]]()
         self.estimators_classes_ = List[List[Int]]()
+        self.oob_score_ = nan[DType.float64]()
+        self.oob_decision_function_ = Matrix[Self.compute_dtype](0, 0)
 
     def __init__(out self, *, copy: Self):
         """Creates a deep copy of an existing BaggingClassifier."""
@@ -169,6 +177,8 @@ struct BaggingClassifier[
         self.estimators_samples_ = copy.estimators_samples_.copy()
         self.estimators_features_ = copy.estimators_features_.copy()
         self.estimators_classes_ = copy.estimators_classes_.copy()
+        self.oob_score_ = copy.oob_score_
+        self.oob_decision_function_ = copy.oob_decision_function_.copy()
 
     def __init__(out self, *, deinit move: Self):
         """Moves an existing BaggingClassifier."""
@@ -188,6 +198,8 @@ struct BaggingClassifier[
         self.estimators_samples_ = move.estimators_samples_^
         self.estimators_features_ = move.estimators_features_^
         self.estimators_classes_ = move.estimators_classes_^
+        self.oob_score_ = move.oob_score_
+        self.oob_decision_function_ = move.oob_decision_function_^
 
     def copy(self) -> Self:
         """Returns a deep copy of this BaggingClassifier.
@@ -263,6 +275,13 @@ struct BaggingClassifier[
         var features_all = List[List[Int]](capacity=self.n_estimators)
         var classes_all = List[List[Int]](capacity=self.n_estimators)
 
+        var oob_sum = Matrix[DType.float64](0, 0)
+        var oob_counts = List[Int]()
+        if self.oob_score:
+            oob_sum = Matrix[DType.float64](n_samples, n_classes, 0.0)
+            for _ in range(n_samples):
+                oob_counts.append(0)
+
         for _ in range(self.n_estimators):
             var rng = PRNG(Int(master.next_u64() % UInt64(2147483647)))
             var samples = draw_indices(n_samples, n_draw, self.bootstrap, rng)
@@ -281,10 +300,46 @@ struct BaggingClassifier[
             var member = self.estimator.copy()
             member.fit[Self.compute_dtype, DType.int64](X_sub, y_sub)
 
+            if self.oob_score:
+                var mask = in_bag_mask(n_samples, samples)
+                var oob_rows = List[Int]()
+                for i in range(n_samples):
+                    if not mask[i]:
+                        oob_rows.append(i)
+                if len(oob_rows) > 0:
+                    var X_oob = gather(X_c, oob_rows, features)
+                    var proba = member.predict_proba[Self.compute_dtype](X_oob)
+                    add_aligned_proba(oob_sum, proba, present, oob_rows)
+                    for r in range(len(oob_rows)):
+                        oob_counts[oob_rows[r]] += 1
+
             members.append(member^)
             samples_all.append(samples^)
             features_all.append(features^)
             classes_all.append(present^)
+
+        var oob_score_val = nan[DType.float64]()
+        var oob_decision = Matrix[Self.compute_dtype](0, 0)
+        if self.oob_score:
+            oob_decision = Matrix[Self.compute_dtype](n_samples, n_classes)
+            var correct = 0
+            var covered = 0
+            for i in range(n_samples):
+                if oob_counts[i] == 0:
+                    for c in range(n_classes):
+                        oob_decision[i, c] = nan[Self.compute_dtype]()
+                    continue
+                var cnt = Float64(oob_counts[i])
+                for c in range(n_classes):
+                    oob_sum[i, c] = oob_sum[i, c] / cnt
+                    oob_decision[i, c] = Scalar[Self.compute_dtype](
+                        oob_sum[i, c]
+                    )
+                covered += 1
+                if argmax_row(oob_sum, i) == y_enc[i]:
+                    correct += 1
+            if covered > 0:
+                oob_score_val = Float64(correct) / Float64(covered)
 
         # Commit atomically.
         self.n_features_in_ = n_features
@@ -294,6 +349,8 @@ struct BaggingClassifier[
         self.estimators_samples_ = samples_all^
         self.estimators_features_ = features_all^
         self.estimators_classes_ = classes_all^
+        self.oob_score_ = oob_score_val
+        self.oob_decision_function_ = oob_decision^
         self.is_fitted = True
 
     def _mean_proba[
