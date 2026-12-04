@@ -424,5 +424,24 @@ def test_regressor_invalid_hyperparameters_raise() raises:
     assert_false(small.is_fitted)
 
 
+def test_regressor_unfitted_dimension_and_input_errors() raises:
+    var rdata = _reg_data()
+    var reg = BaggingRegressor[TreeR](TreeR(), n_estimators=2)
+
+    with assert_raises(contains="BaggingRegressor"):
+        _ = reg.predict(rdata[0])
+
+    # Non-finite X at fit.
+    var X_inf = rdata[0].copy()
+    X_inf[4, 1] = inf[F64]()
+    with assert_raises(contains="InvalidParameterError"):
+        reg.fit(X_inf, rdata[1])
+
+    reg.fit(rdata[0], rdata[1])
+    var X_wide = Matrix[F64](2, 5, 0.0)
+    with assert_raises(contains="DimensionMismatchError"):
+        _ = reg.predict(X_wide)
+
+
 def main() raises:
     TestSuite.discover_tests[__functions_in_module()]().run()
