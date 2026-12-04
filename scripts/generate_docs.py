@@ -3,8 +3,7 @@
 Automated Documentation Generator for Strata.
 
 Parses all Mojo source files across `strata/`, extracts docstrings, signatures, and traits,
-and generates dedicated Reference Markdown pages for each struct/trait/function,
-along with unified search indices and the JSON data bundle for the interactive SPA.
+and generates dedicated Starlight Reference Markdown pages and metadata for each struct/trait/function.
 """
 
 import json
@@ -265,6 +264,131 @@ def split_args_safe(args_str: str) -> list:
     if last_item:
         items.append(last_item)
     return items
+
+
+def format_mojo_signature(
+    prefix: str,
+    type_params: str = "",
+    args: str = "",
+    returns: str = "",
+    max_len: int = 76,
+) -> str:
+    """Format a Mojo signature onto one line or clean indented multiline form."""
+    tparams_single = f"[{type_params}]" if type_params else ""
+    ret_str = f" -> {returns}" if returns else ""
+    single = f"{prefix}{tparams_single}({args}){ret_str}"
+    if len(single) <= max_len and "\n" not in single:
+        return single
+
+    if type_params and len(type_params) > 48:
+        tp_items = split_args_safe(type_params)
+        tp_block = "[\n" + ",\n".join(f"    {tp}" for tp in tp_items) + ",\n]"
+    else:
+        tp_block = tparams_single
+
+    arg_items = split_args_safe(args) if args else []
+    if not arg_items:
+        return f"{prefix}{tp_block}(){ret_str}"
+
+    if len(arg_items) == 1 and len(f"{prefix}{tp_block}({arg_items[0]}){ret_str}") <= max_len:
+        return f"{prefix}{tp_block}({arg_items[0]}){ret_str}"
+
+    args_block = "(\n" + ",\n".join(f"    {a}" for a in arg_items) + ",\n)"
+    return f"{prefix}{tp_block}{args_block}{ret_str}"
+
+
+_STANDARD_METHOD_SUMMARIES = {
+    "partial_fit": "Incrementally update the estimator on a mini-batch of samples.",
+    "predict_proba": "Predict class probability estimates for input samples.",
+    "fit_predict": "Fit the estimator to `X` and return predicted cluster labels.",
+    "fit_transform": "Fit the estimator to `X` and return the transformed output.",
+    "score": "Compute the estimator objective score on `X`.",
+    "write_to": "Format a human-readable string representation to a writer.",
+    "num_rows": "Return the number of rows.",
+    "num_cols": "Return the number of columns.",
+    "num_elements": "Return the total number of elements (`rows * cols`).",
+    "shape": "Return the `(rows, cols)` dimensions tuple.",
+    "nnz": "Return the number of stored non-zero entries.",
+    "empty": "Create an empty sparse matrix of the given dimensions.",
+    "from_dense": "Construct a sparse matrix from a dense `Matrix`.",
+    "to_dense": "Convert the sparse matrix to a dense `Matrix`.",
+    "to_csr": "Convert to Compressed Sparse Row (`CSRMatrix`) format.",
+    "to_csc": "Convert to Compressed Sparse Column (`CSCMatrix`) format.",
+    "from_scipy": "Construct from a `scipy.sparse` matrix.",
+    "to_scipy": "Convert to a `scipy.sparse` matrix.",
+    "from_numpy": "Construct from a 2D NumPy `ndarray`.",
+    "to_numpy": "Convert to a 2D NumPy `ndarray`.",
+    "dot": "Compute matrix multiplication with another matrix.",
+    "dot_vec": "Compute matrix-vector product.",
+    "dot_dense": "Compute sparse-dense matrix multiplication.",
+    "dot_sparse": "Compute sparse-sparse matrix multiplication.",
+    "slice_rows": "Return a non-owning view of a row range.",
+    "slice_cols": "Return a non-owning view of a column range.",
+    "slice_2d": "Return a non-owning 2D sub-matrix view.",
+    "n_samples": "Return the number of samples in the dataset.",
+    "n_features": "Return the number of features in the dataset.",
+    "split_with_ratio": "Split the dataset into train and test partitions by ratio.",
+    "view": "Return a non-owning `MatrixView` over the matrix buffer.",
+    "row": "Return a non-owning view of a single row.",
+    "col": "Return a non-owning view of a single column.",
+    "transpose": "Return the transposed matrix.",
+    "mean_along_axis_0": "Compute the column-wise arithmetic mean.",
+    "std_along_axis_0": "Compute the column-wise standard deviation.",
+    "to_matrix": "Materialize the view into an owning dense `Matrix`.",
+    "from_file": "Read binary contents from disk into a `BufferReader`.",
+    "get_bytes": "Return the serialized byte buffer.",
+    "save_to_file": "Write the serialized byte buffer to a file on disk.",
+    "next_u64": "Generate the next 64-bit unsigned pseudo-random integer.",
+}
+
+_BUFFER_TYPE_LABELS = {
+    "byte": "a single byte",
+    "bool": "a boolean value",
+    "int": "an integer",
+    "float64": "a 64-bit float",
+    "float32": "a 32-bit float",
+    "string": "a length-prefixed UTF-8 string",
+    "int_list": "a list of integers",
+    "float64_list": "a list of 64-bit floats",
+    "float_list": "a list of floating-point scalars",
+    "matrix": "a dense `Matrix`",
+}
+
+
+def _infer_method_summary(symbol_name: str, traits_str: str, m_name: str, m_ret: str) -> str:
+    """Provide a fallback summary for undocumented public methods."""
+    traits = {t.strip() for t in traits_str.split(",") if t.strip()}
+    if m_name == "fit":
+        if "Classifier" in traits or "Classifier" in symbol_name:
+            return "Fit the classifier to training data `(X, y)`."
+        if "Regressor" in traits or "Regressor" in symbol_name:
+            return "Fit the regressor to training data `(X, y)`."
+        if "Transformer" in traits:
+            return "Compute fitted parameters from input matrix `X`."
+        if "Clusterer" in traits:
+            return "Fit cluster assignments and parameters to input matrix `X`."
+        return "Fit the estimator to the provided input data."
+    if m_name == "predict":
+        if "Classifier" in traits or "Classifier" in symbol_name:
+            return "Predict class labels for input samples."
+        if "Regressor" in traits or "Regressor" in symbol_name:
+            return "Predict continuous target values for input samples."
+        if "Clusterer" in traits:
+            return "Assign each input sample to its closest cluster."
+        return "Generate predictions for input samples."
+    if m_name == "transform":
+        if "Clusterer" in traits:
+            return "Transform `X` into the cluster-distance space."
+        return "Transform input features using the fitted parameters."
+    if m_name in _STANDARD_METHOD_SUMMARIES:
+        return _STANDARD_METHOD_SUMMARIES[m_name]
+    if m_name.startswith("read_"):
+        kind = _BUFFER_TYPE_LABELS.get(m_name[5:], m_name[5:].replace("_", " "))
+        return f"Read {kind} from the buffer."
+    if m_name.startswith("write_"):
+        kind = _BUFFER_TYPE_LABELS.get(m_name[6:], m_name[6:].replace("_", " "))
+        return f"Write {kind} to the buffer."
+    return f"Execute `{symbol_name}.{m_name}`."
 
 
 
@@ -762,10 +886,9 @@ def generate_symbol_markdown_page(mod_key: str, s: dict) -> str:
             md.append("## Constructors")
             md.append("")
             for c in constructors:
-                c_tparams = f"[{c['type_params']}]" if c.get("type_params") else ""
                 c_args = c["args"]
                 md.append("```mojo")
-                md.append(f"def __init__{c_tparams}({c_args})")
+                md.append(format_mojo_signature("def __init__", c.get("type_params", ""), c_args))
                 md.append("```")
                 md.append("")
                 c_pdoc = c.get("parsed_doc", {})
@@ -881,9 +1004,16 @@ def generate_symbol_markdown_page(mod_key: str, s: dict) -> str:
                     methods_by_name.setdefault(m["name"], []).append(m)
 
                 for m_name, overloads in methods_by_name.items():
-                    first_m = overloads[0]
-                    m_pdoc = first_m.get("parsed_doc", {})
-                    m_sum = m_pdoc.get("summary") or (first_m.get("docstring", "").split("\n")[0] if first_m.get("docstring") else "—")
+                    m_sum = ""
+                    non_dataset = [ov for ov in overloads if "dataset" not in ov.get("args", "")]
+                    for m in non_dataset + [ov for ov in overloads if ov not in non_dataset]:
+                        m_pdoc = m.get("parsed_doc", {})
+                        cand = m_pdoc.get("summary") or (m.get("docstring", "").split("\n")[0] if m.get("docstring") else "")
+                        if cand:
+                            m_sum = cand
+                            break
+                    if not m_sum:
+                        m_sum = _infer_method_summary(name, s.get("traits", ""), m_name, overloads[0].get("returns", ""))
                     var_anchor = re.sub(r"[^a-z0-9_-]", "", f"{name}{m_name}".lower())
                     md.append(f"| [`{name}.{m_name}()`](#{var_anchor}) | {m_sum} |")
                 md.append("")
@@ -897,14 +1027,24 @@ def generate_symbol_markdown_page(mod_key: str, s: dict) -> str:
                     md.append(f"### `{name}.{m_name}()`")
                     md.append("")
 
-                    # Show all overload signatures in a single code block
+                    # Show all overload signatures cleanly wrapped if needed
+                    formatted_sigs = [
+                        format_mojo_signature(
+                            f"def {m_name}",
+                            m.get("type_params", ""),
+                            m.get("args", ""),
+                            m.get("returns", ""),
+                        )
+                        for m in overloads
+                    ]
+                    has_multiline = any("\n" in sig for sig in formatted_sigs)
                     md.append("```mojo")
-                    for m in overloads:
-                        m_tparams = f"[{m['type_params']}]" if m["type_params"] else ""
-                        m_args = m["args"]
-                        m_ret = f" -> {m['returns']}" if m["returns"] else ""
-                        md.append(f"def {m_name}{m_tparams}({m_args}){m_ret}")
+                    for idx, sig in enumerate(formatted_sigs):
+                        if idx > 0 and has_multiline:
+                            md.append("")
+                        md.append(sig)
                     md.append("```")
+                    md.append("")
                     if len(overloads) > 1:
                         traits_str = s.get("traits", "")
                         if "Transformer" in traits_str:
@@ -915,9 +1055,10 @@ def generate_symbol_markdown_page(mod_key: str, s: dict) -> str:
                             md.append("> **Overload Note**: This method supports multiple overloaded call signatures.")
                         md.append("")
 
-                    # Find any docstring summary across overloads
+                    # Find docstring summary across non-dataset overloads first, then fallback
                     summary_text = ""
-                    for m in overloads:
+                    non_dataset = [ov for ov in overloads if "dataset" not in ov.get("args", "")]
+                    for m in non_dataset + [ov for ov in overloads if ov not in non_dataset]:
                         m_pdoc = m.get("parsed_doc", {})
                         if m_pdoc.get("summary"):
                             summary_text = m_pdoc["summary"]
@@ -925,6 +1066,8 @@ def generate_symbol_markdown_page(mod_key: str, s: dict) -> str:
                         elif m.get("docstring"):
                             summary_text = m["docstring"].split("\n")[0]
                             break
+                    if not summary_text:
+                        summary_text = _infer_method_summary(name, s.get("traits", ""), m_name, overloads[0].get("returns", ""))
 
                     if summary_text:
                         md.append(f"{summary_text}")
@@ -1012,12 +1155,21 @@ def generate_symbol_markdown_page(mod_key: str, s: dict) -> str:
 
     elif kind == "function":
         overloads = s.get("overloads", [s])
+        formatted_sigs = [
+            format_mojo_signature(
+                f"def {name}",
+                ov.get("type_params", ""),
+                ov.get("args", ""),
+                ov.get("returns", ""),
+            )
+            for ov in overloads
+        ]
+        has_multiline = any("\n" in sig for sig in formatted_sigs)
         md.append("```mojo")
-        for ov in overloads:
-            type_params = f"[{ov['type_params']}]" if ov["type_params"] else ""
-            args = ov["args"]
-            ret = f" -> {ov['returns']}" if ov["returns"] else ""
-            md.append(f"def {name}{type_params}({args}){ret}")
+        for idx, sig in enumerate(formatted_sigs):
+            if idx > 0 and has_multiline:
+                md.append("")
+            md.append(sig)
         md.append("```")
         md.append("")
         if len(overloads) > 1:
