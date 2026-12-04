@@ -140,3 +140,35 @@ def gather_cols[
         for j in range(n_c):
             out.data[dst + j] = X.data[src + cols[j]]
     return out^
+
+
+def in_bag_mask(n_samples: Int, samples: List[Int]) -> List[Bool]:
+    """Returns a length-`n_samples` mask that is True for every drawn row."""
+    var mask = List[Bool](capacity=n_samples)
+    for _ in range(n_samples):
+        mask.append(False)
+    for i in range(len(samples)):
+        mask[samples[i]] = True
+    return mask^
+
+
+def r2_from_lists(y_true: List[Float64], y_pred: List[Float64]) -> Float64:
+    """Returns the coefficient of determination for equal-length lists.
+
+    A constant `y_true` yields 1.0 for a perfect fit and 0.0 otherwise.
+    """
+    var n = len(y_true)
+    var mean: Float64 = 0.0
+    for i in range(n):
+        mean += y_true[i]
+    mean /= Float64(n)
+    var ss_res: Float64 = 0.0
+    var ss_tot: Float64 = 0.0
+    for i in range(n):
+        var res = y_true[i] - y_pred[i]
+        ss_res += res * res
+        var tot = y_true[i] - mean
+        ss_tot += tot * tot
+    if ss_tot == 0.0:
+        return 1.0 if ss_res == 0.0 else 0.0
+    return 1.0 - ss_res / ss_tot

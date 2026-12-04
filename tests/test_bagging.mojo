@@ -1,4 +1,4 @@
-from std.math import nan, inf
+from std.math import isnan, nan, inf
 from std.testing import (
     TestSuite,
     assert_equal,
@@ -62,6 +62,13 @@ def _member_pred(
     return bag.estimators_[m].predict(Xs)
 
 
+def _contains(xs: List[Int], v: Int) -> Bool:
+    for i in range(len(xs)):
+        if xs[i] == v:
+            return True
+    return False
+
+
 # ---------------------------------------------------------------------------
 # Parity with the base estimator when nothing is resampled
 # ---------------------------------------------------------------------------
@@ -78,6 +85,8 @@ def test_regressor_no_resampling_matches_base_tree() raises:
 
     assert_true(bag.is_fitted)
     assert_equal(bag.n_features_in_, 3)
+    assert_true(isnan(bag.oob_score_))
+    assert_equal(len(bag.oob_prediction_), 0)
 
     var pb = base.predict(data[0])
     var pg = bag.predict(data[0])
@@ -170,6 +179,77 @@ def test_single_draw_members_average_drawn_targets() raises:
     var pred = bag.predict(X_new)
     for i in range(3):
         assert_almost_equal(pred[i], expected, atol=1e-12)
+
+
+# ---------------------------------------------------------------------------
+# Out-of-bag estimates
+# ---------------------------------------------------------------------------
+
+
+def test_regressor_oob_matches_hand_computation() raises:
+    var data = _reg_data()
+    var bag = BaggingRegressor[TreeR](
+        TreeR(max_depth=2, random_state=6),
+        n_estimators=10,
+        max_features=0.67,
+        bootstrap_features=True,
+        oob_score=True,
+        random_state=5,
+    )
+    bag.fit(data[0], data[1])
+
+    var sums = List[Float64](capacity=15)
+    var counts = List[Int](capacity=15)
+    for _ in range(15):
+        sums.append(0.0)
+        counts.append(0)
+    for m in range(10):
+        var pm = _member_pred(bag, m, data[0])
+        for i in range(15):
+            if not _contains(bag.estimators_samples_[m], i):
+                sums[i] += pm[i]
+                counts[i] += 1
+
+    assert_equal(len(bag.oob_prediction_), 15)
+    var covered = List[Int]()
+    var y_mean = 0.0
+    for i in range(15):
+        if counts[i] == 0:
+            assert_true(isnan(bag.oob_prediction_[i]))
+        else:
+            assert_almost_equal(
+                bag.oob_prediction_[i], sums[i] / Float64(counts[i]), atol=1e-12
+            )
+            covered.append(i)
+            y_mean += data[1][i]
+    assert_true(len(covered) >= 2)
+    y_mean /= Float64(len(covered))
+    var ss_res = 0.0
+    var ss_tot = 0.0
+    for c in range(len(covered)):
+        var i = covered[c]
+        var r = data[1][i] - sums[i] / Float64(counts[i])
+        var d = data[1][i] - y_mean
+        ss_res += r * r
+        ss_tot += d * d
+    assert_almost_equal(bag.oob_score_, 1.0 - ss_res / ss_tot, atol=1e-10)
+
+
+def test_regressor_single_sample_single_feature_oob_uncovered() raises:
+    # N=1, D=1: every bootstrap contains the only row, so no OOB coverage.
+    # max_features=0.5 with D=1 still keeps one feature (floor to 1).
+    var X = Matrix[F64](1, 1, 3.0)
+    var X_new = Matrix[F64](2, 1, 3.0)
+    X_new[1, 0] = 100.0
+    var y_r: List[Float64] = [2.5]
+    var reg = BaggingRegressor[TreeR](
+        TreeR(), n_estimators=3, max_features=0.5, oob_score=True
+    )
+    reg.fit(X, y_r)
+    assert_almost_equal(reg.predict(X_new)[1], 2.5, atol=1e-12)
+    assert_equal(len(reg.oob_prediction_), 1)
+    assert_true(isnan(reg.oob_prediction_[0]))
+    assert_true(isnan(reg.oob_score_))
 
 
 # ---------------------------------------------------------------------------

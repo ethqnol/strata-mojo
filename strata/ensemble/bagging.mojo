@@ -1,3 +1,4 @@
+from std.math import nan
 from ..core.matrix import Matrix
 from ..base.estimator import Regressor
 from ..utils.validation import (
@@ -15,6 +16,8 @@ from ._bagging import (
     sorted_copy,
     gather,
     gather_cols,
+    in_bag_mask,
+    r2_from_lists,
 )
 
 
@@ -56,6 +59,10 @@ struct BaggingRegressor[
         estimators_: Fitted member regressors.
         estimators_samples_: Row indices drawn for each member, in draw order.
         estimators_features_: Ascending column indices used by each member.
+        oob_score_: Out-of-bag $R^2$, or NaN when oob_score=False or no row was
+            left out of every member.
+        oob_prediction_: Out-of-bag predictions of length $N$; rows never left
+            out are NaN. Empty when oob_score=False.
         is_fitted: Boolean flag indicating if estimator has been fitted.
 
     Examples:
@@ -84,6 +91,8 @@ struct BaggingRegressor[
     var estimators_: List[Self.E]
     var estimators_samples_: List[List[Int]]
     var estimators_features_: List[List[Int]]
+    var oob_score_: Float64
+    var oob_prediction_: List[Float64]
 
     def __init__(
         out self,
@@ -130,6 +139,8 @@ struct BaggingRegressor[
         self.estimators_ = List[Self.E]()
         self.estimators_samples_ = List[List[Int]]()
         self.estimators_features_ = List[List[Int]]()
+        self.oob_score_ = nan[DType.float64]()
+        self.oob_prediction_ = List[Float64]()
 
     def __init__(out self, *, copy: Self):
         """Creates a deep copy of an existing BaggingRegressor."""
@@ -148,6 +159,8 @@ struct BaggingRegressor[
             self.estimators_.append(copy.estimators_[i].copy())
         self.estimators_samples_ = copy.estimators_samples_.copy()
         self.estimators_features_ = copy.estimators_features_.copy()
+        self.oob_score_ = copy.oob_score_
+        self.oob_prediction_ = copy.oob_prediction_.copy()
 
     def __init__(out self, *, deinit move: Self):
         """Moves an existing BaggingRegressor."""
@@ -164,6 +177,8 @@ struct BaggingRegressor[
         self.estimators_ = move.estimators_^
         self.estimators_samples_ = move.estimators_samples_^
         self.estimators_features_ = move.estimators_features_^
+        self.oob_score_ = move.oob_score_
+        self.oob_prediction_ = move.oob_prediction_^
 
     def copy(self) -> Self:
         """Returns a deep copy of this BaggingRegressor.
@@ -212,6 +227,13 @@ struct BaggingRegressor[
         var samples_all = List[List[Int]](capacity=self.n_estimators)
         var features_all = List[List[Int]](capacity=self.n_estimators)
 
+        var oob_sum = List[Float64]()
+        var oob_counts = List[Int]()
+        if self.oob_score:
+            for _ in range(n_samples):
+                oob_sum.append(0.0)
+                oob_counts.append(0)
+
         for _ in range(self.n_estimators):
             var rng = PRNG(Int(master.next_u64() % UInt64(2147483647)))
             var samples = draw_indices(n_samples, n_draw, self.bootstrap, rng)
@@ -229,15 +251,52 @@ struct BaggingRegressor[
             var member = self.estimator.copy()
             member.fit[Self.compute_dtype, target_dtype](X_sub, y_sub)
 
+            if self.oob_score:
+                var mask = in_bag_mask(n_samples, samples)
+                var oob_rows = List[Int]()
+                for i in range(n_samples):
+                    if not mask[i]:
+                        oob_rows.append(i)
+                if len(oob_rows) > 0:
+                    var X_oob = gather(X_c, oob_rows, features)
+                    var preds = member.predict[Self.compute_dtype](X_oob)
+                    if len(preds) != len(oob_rows):
+                        raise DimensionMismatchError.error(
+                            String(len(oob_rows)) + " predictions",
+                            String(len(preds)) + " predictions",
+                            "BaggingRegressor out-of-bag",
+                        )
+                    for r in range(len(oob_rows)):
+                        oob_sum[oob_rows[r]] += Float64(preds[r])
+                        oob_counts[oob_rows[r]] += 1
+
             members.append(member^)
             samples_all.append(samples^)
             features_all.append(features^)
+
+        var oob_score_val = nan[DType.float64]()
+        var oob_pred = List[Float64]()
+        if self.oob_score:
+            var y_cov = List[Float64]()
+            var p_cov = List[Float64]()
+            for i in range(n_samples):
+                if oob_counts[i] == 0:
+                    oob_pred.append(nan[DType.float64]())
+                    continue
+                var p = oob_sum[i] / Float64(oob_counts[i])
+                oob_pred.append(p)
+                y_cov.append(Float64(y[i]))
+                p_cov.append(p)
+            if len(y_cov) > 0:
+                oob_score_val = r2_from_lists(y_cov, p_cov)
 
         # Commit atomically.
         self.n_features_in_ = n_features
         self.estimators_ = members^
         self.estimators_samples_ = samples_all^
         self.estimators_features_ = features_all^
+        self.oob_score_ = oob_score_val
+        self.oob_prediction_ = oob_pred^
         self.is_fitted = True
 
     def predict[
