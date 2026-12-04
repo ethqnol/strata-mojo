@@ -228,7 +228,33 @@ Current implementation status and release roadmap:
   - [ ] `StackingClassifier` & `StackingRegressor` (multi-layer stacked generalizations).
   - [ ] `BaggingClassifier` & `BaggingRegressor`.
 
+### Release v0.4.0 Roadmap
+- [ ] **Anomaly & Outlier Detection**:
+  - [ ] `IsolationForest` (tree-based anomaly scoring and outlier isolation).
+  - [ ] `LocalOutlierFactor` (density-based local reachability outlier detection).
+  - [ ] `OneClassSVM` (kernel-based novelty and outlier detection reusing the SMO solver).
+- [ ] **Feature Selection & Model Inspection**:
+  - [ ] `VarianceThreshold`, `SelectKBest`, & `SelectPercentile` (`f_classif`, `f_regression`, `chi2`, `mutual_info_*`).
+  - [ ] `RFE` (Recursive Feature Elimination) & `SelectFromModel`.
+  - [ ] `permutation_importance` (model-agnostic feature importance).
+- [ ] **Platform & Pipeline Polish**:
+  - [ ] Complete `Serializable` coverage across remaining estimators (`KMeans`, `MiniBatchKMeans`, `DBSCAN`, `KModes`, `OPTICS`, `HDBSCAN`, `PCA`, `TruncatedSVD`, `NearestNeighbors`, `ColumnTransformer`, and `Pipeline*`).
+  - [ ] `strata.datasets` synthetic generators (`make_blobs`, `make_moons`, `make_circles`, `make_classification`, `make_regression`).
+
 ### Future Roadmap
+- [ ] **Manifold Learning & Non-Linear Decomposition**:
+  - [ ] `NMF` (Non-Negative Matrix Factorization, dense and sparse CSR).
+  - [ ] `KernelPCA` & `FastICA` (non-linear and independent component decomposition).
+  - [ ] `TSNE` (t-Distributed Stochastic Neighbor Embedding).
+- [ ] **Calibration & Discriminant Analysis**:
+  - [ ] `IsotonicRegression` (Pool Adjacent Violators) & `CalibratedClassifierCV` (Platt sigmoid and isotonic calibration).
+  - [ ] `LinearDiscriminantAnalysis` (LDA) & `QuadraticDiscriminantAnalysis` (QDA).
+- [ ] **Robust & Generalized Linear Models**:
+  - [ ] `HuberRegressor`, `QuantileRegressor`, `PoissonRegressor`, & `RidgeClassifier`.
+- [ ] **Extended Sparse, Spatial, & Weight Support**:
+  - [ ] `BallTree` spatial index for non-Euclidean metrics (`cosine`, `minkowski`, `haversine`).
+  - [ ] Expanded `CSRMatrix` support across `LogisticRegression`, `Ridge`, `LinearSVC`, and `NaiveBayes`.
+  - [ ] `sample_weight` support across core estimators and metrics.
 - [ ] **Multi-Threading / Parallelization** *(Deferred until Mojo standard library natively exposes threading/concurrency)*:
   - [ ] Parallel tree training for `RandomForest` via worker threads.
   - [ ] Parallel fold evaluation in `GridSearchCV` / `cross_val_score`.
