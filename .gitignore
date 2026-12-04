@@ -9,3 +9,4 @@ __pycache__
 output/
 conda.recipe/
 recipe.yaml
+skills-lock.json
