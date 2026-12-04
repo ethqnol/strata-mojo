@@ -659,6 +659,35 @@ def test_regressor_single_sample_single_feature_oob_uncovered() raises:
 # ---------------------------------------------------------------------------
 
 
+def test_classifier_float32_features_and_integer_labels() raises:
+    # Classifier: float32 X, int64 labels, default float64 compute.
+    var X = Matrix[F32](8, 1, 0.0)
+    var y = List[Scalar[DType.int64]](capacity=8)
+    for i in range(8):
+        X[i, 0] = Float32(i)
+        y.append(Int64(-3 if i < 3 else 7))
+    var base = TreeC(random_state=1)
+    base.fit(X, y)
+    var clf = BaggingClassifier[TreeC](
+        TreeC(random_state=1), n_estimators=3, bootstrap=False
+    )
+    clf.fit(X, y)
+    _assert_lists_equal(clf.classes_, [-3, 7])
+    var p: Matrix[F32] = clf.predict_proba(X)
+    var pb = base.predict_proba(X)
+    for i in range(8):
+        for k in range(2):
+            assert_almost_equal(p[i, k], pb[i, k], atol=1e-6)
+    _assert_lists_equal(clf.predict(X), base.predict(X))
+
+    # Same classifier with float32 compute precision.
+    var clf32 = BaggingClassifier[GaussianNB[F32], F32](
+        GaussianNB[F32](), n_estimators=2, bootstrap=False
+    )
+    clf32.fit(X, y)
+    _assert_lists_equal(clf32.predict(X), base.predict(X))
+
+
 def test_regressor_float32_features_and_integer_targets() raises:
     # Regressor: float32 X, int32 targets on an exact line y = 2 x + 1.
     var X = Matrix[F32](8, 1, 0.0)
