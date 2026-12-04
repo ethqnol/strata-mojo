@@ -235,7 +235,7 @@ Current implementation status and release roadmap:
 - [ ] **Ensemble Meta-Estimators**:
   - [ ] `VotingClassifier` & `VotingRegressor` (hard and soft voting).
   - [ ] `StackingClassifier` & `StackingRegressor` (multi-layer stacked generalizations).
-  - [ ] `BaggingClassifier` & `BaggingRegressor`.
+  - [x] `BaggingClassifier` & `BaggingRegressor`.
 
 ### Post-v0.3.0 Roadmap (v0.4.0+)
 - [ ] **Anomaly & Outlier Detection**:
