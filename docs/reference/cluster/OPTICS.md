@@ -75,6 +75,7 @@ Initialize OPTICS with hyperparameters.
 
 | Method | Description |
 | :--- | :--- |
+| [`OPTICS.copy()`](#copy) | Return a deep copy of the OPTICS instance. |
 | [`OPTICS.fit()`](#fit) | Compute the OPTICS ordering and extract clusters. |
 | [`OPTICS.fit_predict()`](#fit_predict) | Fit OPTICS and return the cluster label of each training sample. |
 | [`OPTICS.predict()`](#predict) | Assign new samples to the clusters of nearby core samples. |
@@ -82,6 +83,17 @@ Initialize OPTICS with hyperparameters.
 ---
 
 ## Method Details
+
+### `OPTICS.copy()`
+
+```mojo
+def copy(self) -> Self
+```
+Return a deep copy of the OPTICS instance.
+
+**Returns**: `Self`
+
+---
 
 ### `OPTICS.fit()`
 

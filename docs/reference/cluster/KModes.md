@@ -69,6 +69,7 @@ Initialize KModes with hyperparameters.
 
 | Method | Description |
 | :--- | :--- |
+| [`KModes.copy()`](#copy) | Return a deep copy of the KModes instance. |
 | [`KModes.fit()`](#fit) | Compute cluster modes from categorical data. |
 | [`KModes.predict()`](#predict) | Assign each sample to the mode with the fewest mismatched attributes. |
 | [`KModes.fit_predict()`](#fit_predict) | Fit the model and return the cluster index of each training sample. |
@@ -76,6 +77,17 @@ Initialize KModes with hyperparameters.
 ---
 
 ## Method Details
+
+### `KModes.copy()`
+
+```mojo
+def copy(self) -> Self
+```
+Return a deep copy of the KModes instance.
+
+**Returns**: `Self`
+
+---
 
 ### `KModes.fit()`
 

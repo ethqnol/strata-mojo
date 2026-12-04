@@ -73,6 +73,7 @@ Initialize HDBSCAN with hyperparameters.
 
 | Method | Description |
 | :--- | :--- |
+| [`HDBSCAN.copy()`](#copy) | Return a deep copy of the HDBSCAN instance. |
 | [`HDBSCAN.fit()`](#fit) | Build the cluster hierarchy and extract flat clusters. |
 | [`HDBSCAN.fit_predict()`](#fit_predict) | Fit HDBSCAN and return the cluster label of each training sample. |
 | [`HDBSCAN.predict()`](#predict) | Assign new samples to the clusters of nearby training samples. |
@@ -80,6 +81,17 @@ Initialize HDBSCAN with hyperparameters.
 ---
 
 ## Method Details
+
+### `HDBSCAN.copy()`
+
+```mojo
+def copy(self) -> Self
+```
+Return a deep copy of the HDBSCAN instance.
+
+**Returns**: `Self`
+
+---
 
 ### `HDBSCAN.fit()`
 
