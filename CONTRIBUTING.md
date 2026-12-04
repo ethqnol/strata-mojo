@@ -209,6 +209,15 @@ struct LinearRegression[
 
 ## 6. Roadmap & Priorities
 
+### Versioning & Release Policy
+
+- **Through `v0.3.0`**: Incremental, non-breaking feature drops toward the `v0.3.0` milestone are published as `v0.2.x` releases (`v0.2.1` Kernel SVMs, `v0.2.2` Probabilistic Models, `v0.2.3` Density & Spatial Clustering), culminating in `v0.3.0` once Ensemble Meta-Estimators complete the milestone.
+- **After `v0.3.0` (Standard SemVer)**:
+  - **Patch (`0.x.y`)**: Bug fixes, documentation, and internal performance improvements (no new public APIs or breaking changes).
+  - **Minor (`0.x.0`)**: New estimators, modules, or feature groups (each minor release introduces additive features; breaking changes remain allowed in `0.x` when necessary).
+  - **Pre-releases (`0.x.0-rc.1`)**: Optional release candidates for testing large milestones before tagging.
+- **`v1.0.0` Stability Criteria**: Tagged once core containers (`Matrix`, `CSRMatrix`/`CSCMatrix`, `Dataset`), estimator traits, `Pipeline`/`ColumnTransformer`, and versioned `Serializable` formats are frozen with full end-to-end tabular ML coverage and battle-tested multi-platform CI. Additive extensions (GPU kernels, ONNX export, Python bindings, additional manifold/GLM models) do not need to block `v1.0.0`.
+
 Current implementation status and release roadmap:
 
 ### Release v0.3.0 Roadmap
@@ -228,7 +237,7 @@ Current implementation status and release roadmap:
   - [ ] `StackingClassifier` & `StackingRegressor` (multi-layer stacked generalizations).
   - [ ] `BaggingClassifier` & `BaggingRegressor`.
 
-### Release v0.4.0 Roadmap
+### Post-v0.3.0 Roadmap (v0.4.0+)
 - [ ] **Anomaly & Outlier Detection**:
   - [ ] `IsolationForest` (tree-based anomaly scoring and outlier isolation).
   - [ ] `LocalOutlierFactor` (density-based local reachability outlier detection).
