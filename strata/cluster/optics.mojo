@@ -474,6 +474,32 @@ struct OPTICS[compute_dtype: DType = DType.float64](
         self.is_fitted = copy.is_fitted
         self._fit_X = copy._fit_X.copy()
 
+    def __init__(out self, *, deinit move: Self):
+        """Move an existing OPTICS instance."""
+        self.min_samples = move.min_samples
+        self.max_eps = move.max_eps
+        self.metric = move.metric^
+        self.p = move.p
+        self.cluster_method = move.cluster_method^
+        self.eps = move.eps
+        self.xi = move.xi
+        self.predecessor_correction = move.predecessor_correction
+        self.min_cluster_size = move.min_cluster_size
+        self.algorithm = move.algorithm^
+        self.labels_ = move.labels_^
+        self.reachability_ = move.reachability_^
+        self.ordering_ = move.ordering_^
+        self.core_distances_ = move.core_distances_^
+        self.predecessor_ = move.predecessor_^
+        self.cluster_hierarchy_ = move.cluster_hierarchy_^
+        self.n_features_in_ = move.n_features_in_
+        self.is_fitted = move.is_fitted
+        self._fit_X = move._fit_X^
+
+    def copy(self) -> Self:
+        """Return a deep copy of the OPTICS instance."""
+        return Self(copy=self)
+
     def _dbscan_eps(self) -> Float64:
         return self.max_eps if self.eps < 0.0 else self.eps
 

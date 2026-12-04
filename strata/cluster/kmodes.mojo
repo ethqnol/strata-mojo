@@ -168,6 +168,25 @@ struct KModes[compute_dtype: DType = DType.float64](
         self.n_features_in_ = copy.n_features_in_
         self.is_fitted = copy.is_fitted
 
+    def __init__(out self, *, deinit move: Self):
+        """Move an existing KModes instance."""
+        self.n_clusters = move.n_clusters
+        self.max_iter = move.max_iter
+        self.init = move.init^
+        self.n_init = move.n_init
+        self.random_state = move.random_state
+        self.cluster_centroids_ = move.cluster_centroids_^
+        self.labels_ = move.labels_^
+        self.cost_ = move.cost_
+        self.n_iter_ = move.n_iter_
+        self.epoch_costs_ = move.epoch_costs_^
+        self.n_features_in_ = move.n_features_in_
+        self.is_fitted = move.is_fitted
+
+    def copy(self) -> Self:
+        """Return a deep copy of the KModes instance."""
+        return Self(copy=self)
+
     def fit[in_dtype: DType](mut self, X: Matrix[in_dtype]) raises:
         """Compute cluster modes from categorical data.
 

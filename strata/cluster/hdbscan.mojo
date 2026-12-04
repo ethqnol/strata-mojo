@@ -224,6 +224,29 @@ struct HDBSCAN[compute_dtype: DType = DType.float64](
         self._fit_X = copy._fit_X.copy()
         self._core_distances = copy._core_distances.copy()
 
+    def __init__(out self, *, deinit move: Self):
+        """Move an existing HDBSCAN instance."""
+        self.min_cluster_size = move.min_cluster_size
+        self.min_samples = move.min_samples
+        self.cluster_selection_epsilon = move.cluster_selection_epsilon
+        self.max_cluster_size = move.max_cluster_size
+        self.metric = move.metric^
+        self.p = move.p
+        self.alpha = move.alpha
+        self.algorithm = move.algorithm^
+        self.cluster_selection_method = move.cluster_selection_method^
+        self.allow_single_cluster = move.allow_single_cluster
+        self.labels_ = move.labels_^
+        self.probabilities_ = move.probabilities_^
+        self.n_features_in_ = move.n_features_in_
+        self.is_fitted = move.is_fitted
+        self._fit_X = move._fit_X^
+        self._core_distances = move._core_distances^
+
+    def copy(self) -> Self:
+        """Return a deep copy of the HDBSCAN instance."""
+        return Self(copy=self)
+
     def fit[in_dtype: DType](mut self, X: Matrix[in_dtype]) raises:
         """Build the cluster hierarchy and extract flat clusters.
 
