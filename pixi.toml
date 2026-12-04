@@ -38,6 +38,7 @@ test-minibatch-kmeans = "mojo run -I . -Xlinker -L$CONDA_PREFIX/lib -Xlinker -ll
 test-dbscan = "mojo run -I . -Xlinker -L$CONDA_PREFIX/lib -Xlinker -llapack -Xlinker -lblas tests/test_dbscan.mojo"
 test-kmodes = "mojo run -I . tests/test_kmodes.mojo"
 test-optics = "mojo run -I . tests/test_optics.mojo"
+test-hdbscan = "mojo run -I . tests/test_hdbscan.mojo"
 test-tree-regressor = "mojo run -I . tests/test_decision_tree_regressor.mojo"
 test-tree-classifier = "mojo run -I . tests/test_decision_tree_classifier.mojo"
 test-tree = { depends-on = ["test-tree-regressor", "test-tree-classifier"] }
@@ -59,7 +60,7 @@ test-linear-svc = "mojo run -I . -Xlinker -L$CONDA_PREFIX/lib -Xlinker -llapack 
 test-linear-svr = "mojo run -I . -Xlinker -L$CONDA_PREFIX/lib -Xlinker -llapack -Xlinker -lblas tests/test_linear_svr.mojo"
 test-svc = "mojo run -I . -Xlinker -L$CONDA_PREFIX/lib -Xlinker -llapack -Xlinker -lblas tests/test_svc.mojo"
 test-svr = "mojo run -I . -Xlinker -L$CONDA_PREFIX/lib -Xlinker -llapack -Xlinker -lblas tests/test_svr.mojo"
-test-all = { depends-on = ["test-matrix", "test-linalg", "test-sparse", "test-math", "test-dataset", "test-pipelines", "test-core", "test-view", "test-interop", "test-large", "test-preprocessing", "test-model-selection", "test-metrics", "test-linear-regression", "test-ridge", "test-logistic-regression", "test-coordinate-descent", "test-sgd", "test-decomposition", "test-kmeans-common", "test-kmeans", "test-minibatch-kmeans", "test-dbscan", "test-kmodes", "test-optics", "test-tree-regressor", "test-tree-classifier", "test-rf-regressor", "test-rf-classifier", "test-hist-gradient-boosting", "test-column-transformer", "test-serializer", "test-neighbors", "test-naive-bayes", "test-categorical-nb", "test-gmm-math", "test-gaussian-mixture", "test-linear-svc", "test-linear-svr", "test-svc", "test-svr"] }
+test-all = { depends-on = ["test-matrix", "test-linalg", "test-sparse", "test-math", "test-dataset", "test-pipelines", "test-core", "test-view", "test-interop", "test-large", "test-preprocessing", "test-model-selection", "test-metrics", "test-linear-regression", "test-ridge", "test-logistic-regression", "test-coordinate-descent", "test-sgd", "test-decomposition", "test-kmeans-common", "test-kmeans", "test-minibatch-kmeans", "test-dbscan", "test-kmodes", "test-optics", "test-hdbscan", "test-tree-regressor", "test-tree-classifier", "test-rf-regressor", "test-rf-classifier", "test-hist-gradient-boosting", "test-column-transformer", "test-serializer", "test-neighbors", "test-naive-bayes", "test-categorical-nb", "test-gmm-math", "test-gaussian-mixture", "test-linear-svc", "test-linear-svr", "test-svc", "test-svr"] }
 test = "find tests -name 'test_*.mojo' -exec mojo -I . -Xlinker -L$CONDA_PREFIX/lib -Xlinker -llapack -Xlinker -lblas {} \\;"
 test-runner = "mojo run -I . scripts/run_tests.mojo"
 test-seq = "mojo run -I . scripts/run_tests.mojo --single-threaded"
