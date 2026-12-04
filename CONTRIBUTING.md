@@ -71,6 +71,9 @@ pixi run test-metrics             # Classification, regression, and clustering m
 pixi run test-model-selection     # KFold, TimeSeriesSplit, cross_val_score, search
 pixi run test-categorical-nb      # Categorical Naive Bayes classifier
 pixi run test-mixture             # GaussianMixture math engine and EM estimator
+pixi run test-kmodes              # KModes categorical clustering
+pixi run test-optics              # OPTICS ordering and Xi / DBSCAN extraction
+pixi run test-hdbscan             # HDBSCAN hierarchy and cluster selection
 ```
 
 ### Building & Precompiling
@@ -98,7 +101,7 @@ Strata/
 │   ├── linear_model/     # LinearRegression, Ridge, Lasso, ElasticNet, Logistic, SGD
 │   ├── svm/              # LinearSVC, LinearSVR, SVC, SVR
 │   ├── naive_bayes/      # GaussianNB, MultinomialNB, BernoulliNB, ComplementNB, CategoricalNB
-│   ├── cluster/          # KMeans, MiniBatchKMeans, DBSCAN
+│   ├── cluster/          # KMeans, MiniBatchKMeans, DBSCAN, OPTICS, HDBSCAN, KModes
 │   ├── mixture/          # GaussianMixture
 │   ├── tree/             # DecisionTreeClassifier, DecisionTreeRegressor
 │   ├── ensemble/         # RandomForest, HistGradientBoosting
@@ -216,10 +219,10 @@ Current implementation status and release roadmap:
   - [x] Sequential minimal optimization (SMO) kernel solver with active set shrinking.
   - [x] `SVC`: RBF, polynomial, linear, sigmoid kernels, multiclass OvR/OvO, probability calibration.
   - [x] `SVR`: Epsilon-insensitive dual coordinate descent regression, kernel matrix caching.
-- [ ] **Density & Spatial Clustering**:
-  - [ ] `HDBSCAN` (hierarchical density-based spatial clustering with noise identification).
-  - [ ] `OPTICS` (ordering points to identify clustering structure).
-  - [ ] `KModes` (categorical clustering).
+- [x] **Density & Spatial Clustering**:
+  - [x] `HDBSCAN` (hierarchical density-based spatial clustering with noise identification).
+  - [x] `OPTICS` (ordering points to identify clustering structure).
+  - [x] `KModes` (categorical clustering).
 - [x] **Probabilistic Models**:
   - [x] `GaussianMixture` (Expectation-Maximization with full, tied, diagonal, and spherical covariances).
   - [x] `CategoricalNB` (discrete categorical feature support).

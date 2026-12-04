@@ -108,7 +108,14 @@ from .linear_model import (
     SGDClassifier,
 )
 from .decomposition import PCA, TruncatedSVD
-from .cluster import KMeans, MiniBatchKMeans, DBSCAN
+from .cluster import (
+    KMeans,
+    MiniBatchKMeans,
+    DBSCAN,
+    KModes,
+    OPTICS,
+    HDBSCAN,
+)
 from .mixture import GaussianMixture, GaussianSample
 from .svm import LinearSVC, LinearSVR, SVC, SVR
 from .metrics import (

@@ -432,6 +432,33 @@
     "file": "strata/cluster/dbscan.mojo"
   },
   {
+    "module": "cluster",
+    "name": "OPTICS",
+    "kind": "struct",
+    "summary": "Ordering Points To Identify the Clustering Structure (OPTICS).",
+    "ref_file": "reference/cluster/OPTICS",
+    "traits": "Clusterer, Copyable, Movable",
+    "file": "strata/cluster/optics.mojo"
+  },
+  {
+    "module": "cluster",
+    "name": "HDBSCAN",
+    "kind": "struct",
+    "summary": "Hierarchical Density-Based Spatial Clustering of Applications with Noise.",
+    "ref_file": "reference/cluster/HDBSCAN",
+    "traits": "Clusterer, Copyable, Movable",
+    "file": "strata/cluster/hdbscan.mojo"
+  },
+  {
+    "module": "cluster",
+    "name": "KModes",
+    "kind": "struct",
+    "summary": "K-Modes clustering for categorical data.",
+    "ref_file": "reference/cluster/KModes",
+    "traits": "Clusterer, Copyable, Movable",
+    "file": "strata/cluster/kmodes.mojo"
+  },
+  {
     "module": "mixture",
     "name": "GaussianSample",
     "kind": "struct",
