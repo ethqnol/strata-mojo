@@ -1,16 +1,27 @@
+from ..core.matrix import Matrix
 from ..base.estimator import Regressor
 from ..utils.validation import (
+    check_X_y,
+    check_array,
     check_floating_dtype,
+    check_is_fitted,
 )
+from ..utils.random import PRNG
+from ..exceptions.errors import DimensionMismatchError
 from ._bagging import (
     validate_bagging_params,
+    resolve_draw_counts,
+    draw_indices,
+    sorted_copy,
+    gather,
+    gather_cols,
 )
 
 
 struct BaggingRegressor[
     E: Regressor,
     compute_dtype: DType = DType.float64,
-](Copyable, Movable):
+](Copyable, Movable, Regressor):
     """Bagging ensemble regressor over copies of an arbitrary base regressor.
 
     Each member is a copy of the unfitted `estimator` template trained on a
@@ -161,3 +172,116 @@ struct BaggingRegressor[
             Self: Independent copy including every fitted member.
         """
         return Self(copy=self)
+
+    def fit[
+        feat_dtype: DType, target_dtype: DType
+    ](mut self, X: Matrix[feat_dtype], y: List[Scalar[target_dtype]]) raises:
+        """Fits every member on its own row and column subset of (X, y).
+
+        On failure the previously fitted state is left unchanged.
+
+        Args:
+            X: Training feature matrix of shape $(N, D)$.
+            y: Target values of length $N$.
+
+        Raises:
+            DimensionMismatchError: If X is empty or len(y) != N.
+            InvalidParameterError: If X or y contains NaN/Inf, a hyperparameter
+                is invalid, or max_samples draws fewer than one row.
+        """
+        check_X_y(X, y)
+        validate_bagging_params(
+            self.n_estimators,
+            self.max_samples,
+            self.max_features,
+            self.bootstrap,
+            self.oob_score,
+        )
+        var n_samples = X.rows
+        var n_features = X.cols
+        var counts = resolve_draw_counts(
+            n_samples, n_features, self.max_samples, self.max_features
+        )
+        var n_draw = counts[0]
+        var n_feat = counts[1]
+
+        var X_c = X.cast[Self.compute_dtype]()
+        var master = PRNG(self.random_state)
+
+        var members = List[Self.E](capacity=self.n_estimators)
+        var samples_all = List[List[Int]](capacity=self.n_estimators)
+        var features_all = List[List[Int]](capacity=self.n_estimators)
+
+        for _ in range(self.n_estimators):
+            var rng = PRNG(Int(master.next_u64() % UInt64(2147483647)))
+            var samples = draw_indices(n_samples, n_draw, self.bootstrap, rng)
+            var features = draw_indices(
+                n_features, n_feat, self.bootstrap_features, rng
+            )
+            if self.bootstrap_features:
+                features = sorted_copy(features)
+
+            var X_sub = gather(X_c, samples, features)
+            var y_sub = List[Scalar[target_dtype]](capacity=n_draw)
+            for i in range(n_draw):
+                y_sub.append(y[samples[i]])
+
+            var member = self.estimator.copy()
+            member.fit[Self.compute_dtype, target_dtype](X_sub, y_sub)
+
+            members.append(member^)
+            samples_all.append(samples^)
+            features_all.append(features^)
+
+        # Commit atomically.
+        self.n_features_in_ = n_features
+        self.estimators_ = members^
+        self.estimators_samples_ = samples_all^
+        self.estimators_features_ = features_all^
+        self.is_fitted = True
+
+    def predict[
+        feat_dtype: DType
+    ](self, X: Matrix[feat_dtype]) raises -> List[Scalar[feat_dtype]]:
+        """Predicts targets as the mean of the member predictions.
+
+        Args:
+            X: Feature matrix of shape $(N, D)$.
+
+        Returns:
+            List[Scalar[feat_dtype]]: Predicted targets of length $N$.
+
+        Raises:
+            NotFittedError: If called before fit.
+            DimensionMismatchError: If X is empty or has the wrong column count.
+            InvalidParameterError: If X contains NaN/Inf.
+        """
+        check_is_fitted("BaggingRegressor", self.is_fitted)
+        check_array(X)
+        if X.cols != self.n_features_in_:
+            raise DimensionMismatchError.error(
+                String(self.n_features_in_) + " features",
+                String(X.cols) + " features",
+                "predict",
+            )
+        var n_rows = X.rows
+        var X_c = X.cast[Self.compute_dtype]()
+        var sums = List[Float64](capacity=n_rows)
+        for _ in range(n_rows):
+            sums.append(0.0)
+        for m in range(len(self.estimators_)):
+            var X_sub = gather_cols(X_c, self.estimators_features_[m])
+            var preds = self.estimators_[m].predict[Self.compute_dtype](X_sub)
+            if len(preds) != n_rows:
+                raise DimensionMismatchError.error(
+                    String(n_rows) + " predictions",
+                    String(len(preds)) + " predictions",
+                    "BaggingRegressor member predict",
+                )
+            for i in range(n_rows):
+                sums[i] += Float64(preds[i])
+        var n_members = Float64(len(self.estimators_))
+        var out = List[Scalar[feat_dtype]](capacity=n_rows)
+        for i in range(n_rows):
+            out.append((sums[i] / n_members).cast[feat_dtype]())
+        return out^
