@@ -373,6 +373,20 @@ def test_hdbscan_duplicate_points() raises:
         assert_equal(hdb.probabilities_[i], 1.0)
 
 
+def test_hdbscan_infinite_distances_between_groups() raises:
+    # Distances across the 1e160 gap overflow to infinity. The spanning tree
+    # must still connect the groups (at infinite weight), not loop on itself.
+    var n = 40
+    var X = Matrix[DType.float64](n, 1)
+    for i in range(n):
+        X[i, 0] = Float64(i % 2) * 1e160 + Float64(i // 2)
+    var hdb = HDBSCAN(min_cluster_size=3)
+    var labels = hdb.fit_predict(X)
+    assert_true(labels[0] != -1 and labels[1] != -1 and labels[0] != labels[1])
+    for i in range(n):
+        assert_equal(labels[i], labels[i % 2], "sample " + String(i))
+
+
 def test_hdbscan_predict() raises:
     var X = _seven_points()
     var hdb = HDBSCAN(min_cluster_size=2, min_samples=2)

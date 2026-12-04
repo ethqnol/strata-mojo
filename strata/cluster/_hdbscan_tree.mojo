@@ -1,4 +1,4 @@
-from std.math import inf, isinf, max, min, nan
+from std.math import inf, isinf, isnan, max, min, nan
 from ..core.matrix import Matrix
 from ._density import _distance
 
@@ -74,7 +74,9 @@ def _mutual_reachability_mst[
     $$
 
     Distances are computed on the fly, so memory stays $O(N)$. Edge order and
-    tie-breaking follow scikit-learn's mst_from_data_matrix.
+    tie-breaking follow scikit-learn's mst_from_data_matrix. Distances that
+    overflow (or are NaN) count as infinite; when only such edges remain, the
+    first sample outside the tree joins it with an infinite weight.
     """
     var n = X.rows
     edge_a = List[Int](length=n - 1, fill=0)
@@ -88,14 +90,18 @@ def _mutual_reachability_mst[
         in_tree[current] = True
         var current_core = core[current]
         var best = inf[DType.float64]()
-        var best_source = 0
-        var best_node = 0
+        var best_source = current
+        var best_node = -1
         for j in range(n):
             if in_tree[j]:
                 continue
+            if best_node == -1:
+                best_node = j
             var reach_j = min_reach[j]
             var d = _distance(X, current, X, j, metric_id, p) / alpha
             var mreach = max(max(current_core, core[j]), d)
+            if isnan(mreach):
+                mreach = inf[DType.float64]()
             if mreach < reach_j:
                 min_reach[j] = mreach
                 sources[j] = current
