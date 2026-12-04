@@ -336,6 +336,53 @@ def test_regressor_float32_features_and_integer_targets() raises:
 
 
 # ---------------------------------------------------------------------------
+# Copy isolation & strong exception safety
+# ---------------------------------------------------------------------------
+
+
+def test_regressor_copy_isolation_across_refit() raises:
+    var X2 = Matrix[F64](6, 2, 0.0)
+    for i in range(6):
+        X2[i, 0] = Float64(i)
+        X2[i, 1] = Float64(i % 2)
+    var rdata = _reg_data()
+    var ry: List[Float64] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+    var reg = BaggingRegressor[TreeR](TreeR(), n_estimators=3, random_state=1)
+    reg.fit(X2, ry)
+    var rbefore = reg.predict(X2)
+    var rsnap = reg.copy()
+    reg.fit(rdata[0], rdata[1])
+    assert_equal(reg.n_features_in_, 3)
+    assert_equal(rsnap.n_features_in_, 2)
+    var rafter = rsnap.predict(X2)
+    for i in range(6):
+        assert_equal(rafter[i], rbefore[i])
+
+
+def test_regressor_failing_refit_preserves_fitted_state() raises:
+    # Regressor: refit where n_draw = Int(0.5 * 1) = 0 must fail at fit time
+    # and leave the earlier fit (and its OOB results) untouched.
+    var rdata = _reg_data()
+    var reg = BaggingRegressor[TreeR](
+        TreeR(), n_estimators=4, max_samples=0.5, oob_score=True
+    )
+    reg.fit(rdata[0], rdata[1])
+    var rbefore = reg.predict(rdata[0])
+    var oob_before = reg.oob_score_
+    var X1 = Matrix[F64](1, 2, 1.0)
+    var y1: List[Float64] = [3.0]
+    with assert_raises(contains="InvalidParameterError"):
+        reg.fit(X1, y1)
+    assert_true(reg.is_fitted)
+    assert_equal(reg.n_features_in_, 3)
+    assert_equal(len(reg.oob_prediction_), 15)
+    assert_equal(reg.oob_score_, oob_before)
+    var rafter = reg.predict(rdata[0])
+    for i in range(15):
+        assert_equal(rafter[i], rbefore[i])
+
+
+# ---------------------------------------------------------------------------
 # Errors
 # ---------------------------------------------------------------------------
 
