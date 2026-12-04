@@ -10,16 +10,18 @@ along with unified search indices and the JSON data bundle for the interactive S
 import json
 import os
 import re
-import shutil
 import textwrap
 from pathlib import Path
 
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 STRATA_DIR = ROOT_DIR / "strata"
-DOCS_DIR = ROOT_DIR / "docs"
-REF_DIR = DOCS_DIR / "reference"
-DOCS_BASE_URL = "https://ethqnol.github.io/strata-mojo"
+WEBSITE_DIR = ROOT_DIR / "website"
+CONTENT_DIR = WEBSITE_DIR / "src" / "content" / "docs"
+REF_DIR = CONTENT_DIR / "reference"
+SITE_META_FILE = WEBSITE_DIR / "src" / "data" / "site-meta.json"
+DOCS_BASE_URL = "https://strata-ml.dev"
+GITHUB_BLOB_BASE = "https://github.com/ethqnol/strata-mojo/blob/main"
 
 
 def resolve_and_sync_version() -> str:
@@ -44,30 +46,14 @@ def resolve_and_sync_version() -> str:
         m = re.search(r'^version\s*=\s*"([^"]+)"', pixi_text, flags=re.MULTILINE)
         version = m.group(1) if m else "0.2.1"
 
-    for md_path in (ROOT_DIR / "README.md", DOCS_DIR / "tutorials" / "quickstart.md"):
+    for md_path in (ROOT_DIR / "README.md", CONTENT_DIR / "tutorials" / "quickstart.md"):
         if md_path.exists():
             text = md_path.read_text(encoding="utf-8")
             updated = re.sub(r'strata\s*=\s*">=[0-9]+\.[0-9]+\.[0-9]+"', f'strata = ">={version}"', text)
             if updated != text:
                 md_path.write_text(updated, encoding="utf-8")
 
-    index_html = DOCS_DIR / "index.html"
-    if index_html.exists():
-        html = index_html.read_text(encoding="utf-8")
-        updated_html = re.sub(
-            r'(<span class="version-badge">)v?[0-9]+\.[0-9]+\.[0-9]+(</span>)',
-            rf"\g<1>v{version}\2",
-            html,
-        )
-        if updated_html != html:
-            index_html.write_text(updated_html, encoding="utf-8")
-
     return version
-
-try:
-    from scripts.generate_sitemap import generate_sitemap
-except ImportError:
-    from generate_sitemap import generate_sitemap
 
 MODULE_METADATA = {
     "core": {
@@ -76,10 +62,12 @@ MODULE_METADATA = {
         "files": [
             "core/matrix.mojo",
             "core/view.mojo",
+            "core/csr_matrix.mojo",
+            "core/csc_matrix.mojo",
             "core/sparse.mojo",
+            "core/sparse_ops.mojo",
             "core/dataset.mojo",
             "core/linalg.mojo",
-            "core/lapack.mojo",
             "core/interop.mojo",
         ]
     },
@@ -122,6 +110,9 @@ MODULE_METADATA = {
         "title": "Decision Trees",
         "description": "Fast recursive classification (Gini, Entropy, Log-Loss) and regression (MSE, Friedman MSE, MAE) trees with streaming histogram split calculations.",
         "files": [
+            "tree/tree.mojo",
+            "tree/criterion.mojo",
+            "tree/splitter.mojo",
             "tree/classifier.mojo",
             "tree/regressor.mojo",
         ]
@@ -193,6 +184,7 @@ MODULE_METADATA = {
         "description": "Cross-validation splitters (K-Fold, Stratified, TimeSeries, Shuffle), cross_val_score, cross_validate, and Grid/Randomized hyperparameter search.",
         "files": [
             "model_selection/split.mojo",
+            "model_selection/subsampling.mojo",
             "model_selection/kfold.mojo",
             "model_selection/stratified_kfold.mojo",
             "model_selection/time_series_split.mojo",
@@ -421,8 +413,21 @@ def extract_mojo_symbols(filepath: Path):
         parsed_doc = parse_docstring_sections(clean_docstring(doc))
 
         type_start = match.end()
-        next_match = type_pattern.search(content, type_start)
-        type_end = next_match.start() if next_match else len(content)
+        nl = content.find("\n", type_start)
+        pos = nl + 1 if nl != -1 else len(content)
+        top_decl_re = re.compile(r"^(?:struct|trait|def|fn|comptime|alias|from|import|@)\b")
+        while pos < len(content):
+            next_nl = content.find("\n", pos)
+            if next_nl == -1:
+                line = content[pos:]
+                line_end = len(content)
+            else:
+                line = content[pos:next_nl]
+                line_end = next_nl + 1
+            if line and not line[0].isspace() and top_decl_re.match(line):
+                break
+            pos = line_end
+        type_end = pos
         type_spans.append((match.start(), type_end))
         type_body = content[type_start:type_end]
 
@@ -569,22 +574,23 @@ def extract_mojo_symbols(filepath: Path):
                     "parsed_doc": {"summary": "Predicts closest cluster assignments for a Dataset container.", "parameters": [{"name": "dataset", "type": "Dataset[feat_dtype, target_dtype]", "description": "**[Overloaded Alternative: Dataset Input]** Unified dataset container holding feature records."}], "returns": "List[Int] of predicted cluster indices.", "details": "", "attributes": [], "examples": ""}
                 })
 
-        symbols.append({
-            "kind": kind,
-            "name": name,
-            "type_params": params_clean,
-            "traits": traits_clean,
-            "docstring": clean_docstring(doc),
-            "parsed_doc": parsed_doc,
-            "constructors": constructors,
-            "methods": methods,
-            "file": str(filepath.relative_to(ROOT_DIR))
-        })
+        if not name.startswith("_"):
+            symbols.append({
+                "kind": kind,
+                "name": name,
+                "type_params": params_clean,
+                "traits": traits_clean,
+                "docstring": clean_docstring(doc),
+                "parsed_doc": parsed_doc,
+                "constructors": constructors,
+                "methods": methods,
+                "file": str(filepath.relative_to(ROOT_DIR))
+            })
 
 
     # Global standalone functions (strictly outside any struct/trait body)
     top_fn_pattern = re.compile(
-        r'^(?:def|fn)\s+([A-Za-z0-9_]+)(?:\[([^\]]*)\])?\s*\((.*?)\)(?:\s*(?:raises\s*)?->\s*([^{:\n]+))?(?:\s*raises)?\s*:\s*(?:"""(.*?)""")?',
+        r'^(?:def|fn)\s+([A-Za-z0-9_]+)(?:\[([^\]]*)\])?\s*\((.*?)\)(?:\s*(?:raises\s*)?->\s*([^{:]+?))?(?:\s*raises)?\s*:\s*(?:"""(.*?)""")?',
         re.MULTILINE | re.DOTALL
     )
 
@@ -599,11 +605,12 @@ def extract_mojo_symbols(filepath: Path):
 
         raw_fn_params = fn_match.group(2) or ""
         raw_fn_args = fn_match.group(3) or ""
-        fn_ret = fn_match.group(4) or ""
+        raw_fn_ret = fn_match.group(4) or ""
         fn_doc = fn_match.group(5) or ""
 
         fn_params_clean = " ".join([p.strip() for p in raw_fn_params.split("\n") if p.strip()]).rstrip(", ")
         fn_args_clean = " ".join([a.strip() for a in raw_fn_args.split("\n") if a.strip()]).rstrip(", ")
+        fn_ret_clean = " ".join([r.strip() for r in raw_fn_ret.split("\n") if r.strip()])
         fn_parsed_doc = parse_docstring_sections(clean_docstring(fn_doc))
 
         symbols.append({
@@ -611,7 +618,7 @@ def extract_mojo_symbols(filepath: Path):
             "name": fn_name,
             "type_params": fn_params_clean,
             "args": fn_args_clean,
-            "returns": fn_ret.strip(),
+            "returns": fn_ret_clean,
             "docstring": clean_docstring(fn_doc),
             "parsed_doc": fn_parsed_doc,
             "file": str(filepath.relative_to(ROOT_DIR))
@@ -653,22 +660,49 @@ def format_examples_markdown(examples: str) -> list:
     ]
 
 
+def _frontmatter_yaml(fields: dict) -> list[str]:
+    """Build YAML frontmatter lines using JSON-encoded scalars for safe escaping."""
+    lines = ["---"]
+    for k, v in fields.items():
+        if isinstance(v, bool):
+            lines.append(f"{k}: {'true' if v else 'false'}")
+        elif isinstance(v, dict):
+            lines.append(f"{k}:")
+            for sub_k, sub_v in v.items():
+                if isinstance(sub_v, dict):
+                    lines.append(f"  {sub_k}:")
+                    for leaf_k, leaf_v in sub_v.items():
+                        lines.append(f"    {leaf_k}: {json.dumps(leaf_v)}")
+                elif isinstance(sub_v, (int, float)):
+                    lines.append(f"  {sub_k}: {sub_v}")
+                else:
+                    lines.append(f"  {sub_k}: {json.dumps(sub_v)}")
+        else:
+            lines.append(f"{k}: {json.dumps(v)}")
+    lines.append("---")
+    lines.append("")
+    return lines
+
+
 def generate_symbol_markdown_page(mod_key: str, s: dict) -> str:
     """Generates a dedicated Reference Markdown page for a single struct, trait, or function."""
     name = s["name"]
     kind = s["kind"]
 
-
     pdoc = s.get("parsed_doc", {})
     file_path = s.get("file", "")
+    summary_raw = pdoc.get("summary", "") or (s.get("docstring", "").split("\n")[0] if s.get("docstring") else "")
+    description = summary_raw.strip() or f"{name} in strata.{mod_key}."
 
-    md = []
-    md.append(f"# `{name}`")
-    md.append("")
+    md = _frontmatter_yaml({
+        "title": name,
+        "description": description,
+        "editUrl": False,
+    })
 
     traits_str = f" &bull; **Traits**: `{s['traits']}`" if s.get("traits") else ""
-    md.append(f"**Module**: [`strata.{mod_key}`](index.md) &bull; **Kind**: `{kind}`{traits_str}  ")
-    md.append(f"**Source**: [`{file_path}`](file:///{ROOT_DIR}/{file_path})")
+    md.append(f"**Module**: [`strata.{mod_key}`](/reference/{mod_key}/) &bull; **Kind**: `{kind}`{traits_str}  ")
+    md.append(f"**Source**: [`{file_path}`]({GITHUB_BLOB_BASE}/{file_path})")
     md.append("")
 
     if kind in ("struct", "trait"):
@@ -850,7 +884,8 @@ def generate_symbol_markdown_page(mod_key: str, s: dict) -> str:
                     first_m = overloads[0]
                     m_pdoc = first_m.get("parsed_doc", {})
                     m_sum = m_pdoc.get("summary") or (first_m.get("docstring", "").split("\n")[0] if first_m.get("docstring") else "—")
-                    md.append(f"| [`{name}.{m_name}()`](#{m_name.lower()}) | {m_sum} |")
+                    var_anchor = re.sub(r"[^a-z0-9_-]", "", f"{name}{m_name}".lower())
+                    md.append(f"| [`{name}.{m_name}()`](#{var_anchor}) | {m_sum} |")
                 md.append("")
 
                 md.append("---")
@@ -976,14 +1011,18 @@ def generate_symbol_markdown_page(mod_key: str, s: dict) -> str:
 
 
     elif kind == "function":
-        type_params = f"[{s['type_params']}]" if s["type_params"] else ""
-        args = s["args"]
-        ret = f" -> {s['returns']}" if s["returns"] else ""
-
+        overloads = s.get("overloads", [s])
         md.append("```mojo")
-        md.append(f"def {name}{type_params}({args}){ret}")
+        for ov in overloads:
+            type_params = f"[{ov['type_params']}]" if ov["type_params"] else ""
+            args = ov["args"]
+            ret = f" -> {ov['returns']}" if ov["returns"] else ""
+            md.append(f"def {name}{type_params}({args}){ret}")
         md.append("```")
         md.append("")
+        if len(overloads) > 1:
+            md.append("> **Overload Note**: This function provides multiple overloaded signatures.")
+            md.append("")
 
         md.append("```mojo")
         md.append(f"from strata.{mod_key} import {name}")
@@ -1031,14 +1070,19 @@ def generate_symbol_markdown_page(mod_key: str, s: dict) -> str:
 
 def generate_module_index_page(mod_key: str, meta: dict, symbols: list) -> str:
     """Generates the module index page listing all structs, traits, and functions in that module."""
-    md = []
-    md.append(f"# `strata.{mod_key}`")
-    md.append("")
+    md = _frontmatter_yaml({
+        "title": f"strata.{mod_key}",
+        "description": meta["description"],
+        "editUrl": False,
+        "sidebar": {
+            "label": "Overview",
+            "order": 0,
+        },
+    })
     md.append(meta["description"])
     md.append("")
     md.append("---")
     md.append("")
-
 
     structs = [s for s in symbols if s["kind"] == "struct"]
     traits = [s for s in symbols if s["kind"] == "trait"]
@@ -1052,7 +1096,7 @@ def generate_module_index_page(mod_key: str, meta: dict, symbols: list) -> str:
         for s in structs:
             name = s["name"]
             summary = s.get("parsed_doc", {}).get("summary", "") or s.get("docstring", "").split("\n")[0] or "—"
-            md.append(f"| [`{name}`]({name}.md) | {summary} |")
+            md.append(f"| [`{name}`](/reference/{mod_key}/{name.lower()}/) | {summary} |")
         md.append("")
 
     if traits:
@@ -1063,7 +1107,7 @@ def generate_module_index_page(mod_key: str, meta: dict, symbols: list) -> str:
         for s in traits:
             name = s["name"]
             summary = s.get("parsed_doc", {}).get("summary", "") or s.get("docstring", "").split("\n")[0] or "—"
-            md.append(f"| [`{name}`]({name}.md) | {summary} |")
+            md.append(f"| [`{name}`](/reference/{mod_key}/{name.lower()}/) | {summary} |")
         md.append("")
 
     if functions:
@@ -1074,114 +1118,78 @@ def generate_module_index_page(mod_key: str, meta: dict, symbols: list) -> str:
         for s in functions:
             name = s["name"]
             summary = s.get("parsed_doc", {}).get("summary", "") or s.get("docstring", "").split("\n")[0] or "—"
-            md.append(f"| [`{name}`]({name}.md) | {summary} |")
+            md.append(f"| [`{name}`](/reference/{mod_key}/{name.lower()}/) | {summary} |")
         md.append("")
 
     return "\n".join(md)
 
 
-def build_docs_site_bundle(all_symbols_index: list, module_symbols_map: dict):
-    """Bundles all markdown docs and search index into docs/data.js for GitHub Pages viewing."""
-    reference_nav_groups = []
+def _write_if_changed(path: Path, content: str) -> bool:
+    """Write UTF-8 content only if missing or changed, avoiding watcher churn."""
+    if path.exists() and path.read_text(encoding="utf-8") == content:
+        return False
+    path.write_text(content, encoding="utf-8")
+    return True
 
+
+def write_site_metadata(version: str, module_symbols_map: dict):
+    """Writes structured metadata consumed by the Astro Starlight homepage."""
+    modules = []
+    total_symbols = 0
     for mod_key, meta in MODULE_METADATA.items():
         syms = module_symbols_map.get(mod_key, [])
-        sym_items = []
-        for s in syms:
-            sym_items.append({
-                "id": f"reference/{mod_key}/{s['name']}",
-                "title": s["name"],
-                "path": f"reference/{mod_key}/{s['name']}.md",
-                "kind": s["kind"]
-            })
-
-        reference_nav_groups.append({
-            "id": f"reference/{mod_key}/index",
-            "title": f"strata.{mod_key}",
-            "path": f"reference/{mod_key}/index.md",
-            "symbols": sym_items
+        count = len(syms)
+        total_symbols += count
+        modules.append({
+            "key": mod_key,
+            "title": meta["title"],
+            "description": meta["description"],
+            "symbolCount": count,
+            "href": f"/reference/{mod_key}/",
         })
 
-    docs_bundle = {
-        "navigation": [
-            {
-                "quadrant": "tutorials",
-                "title": "Tutorials",
-                "icon": "academic-cap",
-                "description": "Learning-oriented step-by-step lessons for newcomers.",
-                "items": [
-                    {"id": "tutorials/quickstart", "title": "Getting Started with Strata", "path": "tutorials/quickstart.md"},
-                    {"id": "tutorials/end_to_end_pipeline", "title": "End-to-End ML Pipelines", "path": "tutorials/end_to_end_pipeline.md"},
-                ]
-            },
-            {
-                "quadrant": "how_to",
-                "title": "How-To Guides",
-                "icon": "wrench-screwdriver",
-                "description": "Problem-oriented guides and recipes for real-world tasks.",
-                "items": [
-                    {"id": "how_to/model_persistence", "title": "Model Persistence & Serialization", "path": "how_to/model_persistence.md"},
-                    {"id": "how_to/hyperparameter_tuning", "title": "Hyperparameter Tuning", "path": "how_to/hyperparameter_tuning.md"},
-                    {"id": "how_to/sparse_matrix_ops", "title": "Sparse Matrix Operations", "path": "how_to/sparse_matrix_ops.md"},
-                    {"id": "how_to/out_of_bag_validation", "title": "Out-of-Bag Validation", "path": "how_to/out_of_bag_validation.md"},
-                ]
-            },
-            {
-                "quadrant": "reference",
-                "title": "API Reference",
-                "icon": "book-open",
-                "description": "Information-oriented, auto-generated technical documentation of all modules.",
-                "items": reference_nav_groups
-            },
-            {
-                "quadrant": "explanation",
-                "title": "Explanation",
-                "icon": "light-bulb",
-                "description": "Understanding-oriented discussions on architecture, algorithms, and Mojo internals.",
-                "items": [
-                    {"id": "explanation/memory_and_simd", "title": "Memory Model & SIMD", "path": "explanation/memory_and_simd.md"},
-                    {"id": "explanation/estimator_traits", "title": "Estimator Traits & Polymorphism", "path": "explanation/estimator_traits.md"},
-                    {"id": "explanation/tree_algorithms", "title": "Tree Splitting & Histograms", "path": "explanation/tree_algorithms.md"},
-                    {"id": "explanation/benchmarks", "title": "Performance Benchmarks", "path": "explanation/benchmarks.md"},
-                ]
-            }
-        ],
-        "documents": {},
-        "searchIndex": all_symbols_index
+    SITE_META_FILE.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "version": version,
+        "baseUrl": DOCS_BASE_URL,
+        "totalModules": len(modules),
+        "totalSymbols": total_symbols,
+        "modules": modules,
     }
+    _write_if_changed(SITE_META_FILE, json.dumps(payload, indent=2) + "\n")
+    print(f"  ✓ Generated {SITE_META_FILE.relative_to(ROOT_DIR)} ({len(modules)} modules, {total_symbols} symbols)")
 
-    # Load all markdown files into docs_bundle["documents"]
-    for section in docs_bundle["navigation"]:
-        for item in section["items"]:
-            # Main item
-            doc_path = DOCS_DIR / item["path"]
-            if doc_path.exists():
-                docs_bundle["documents"][item["id"]] = doc_path.read_text(encoding="utf-8")
 
-            # Nested symbols
-            if "symbols" in item:
-                for sym_item in item["symbols"]:
-                    sym_doc_path = DOCS_DIR / sym_item["path"]
-                    if sym_doc_path.exists():
-                        docs_bundle["documents"][sym_item["id"]] = sym_doc_path.read_text(encoding="utf-8")
-
-    bundle_js = "window.STRATA_DOCS = " + json.dumps(docs_bundle, indent=2) + ";\n"
-    bundle_file = DOCS_DIR / "data.js"
-    bundle_file.write_text(bundle_js, encoding="utf-8")
-    print(f"  ✓ Bundled {bundle_file.relative_to(ROOT_DIR)} ({len(docs_bundle['documents'])} markdown docs)")
+def _merge_module_symbols(symbols: list) -> list:
+    """Merge overloaded top-level functions with the same name into one entry."""
+    merged = []
+    fn_by_name = {}
+    for s in symbols:
+        if s["kind"] != "function":
+            merged.append(s)
+            continue
+        name = s["name"]
+        if name not in fn_by_name:
+            entry = dict(s)
+            entry["overloads"] = [s]
+            fn_by_name[name] = entry
+            merged.append(entry)
+        else:
+            existing = fn_by_name[name]
+            existing["overloads"].append(s)
+            if not existing.get("parsed_doc", {}).get("summary") and s.get("parsed_doc", {}).get("summary"):
+                existing["docstring"] = s["docstring"]
+                existing["parsed_doc"] = s["parsed_doc"]
+    return merged
 
 
 def main():
     version = resolve_and_sync_version()
-    print(f"Generating Strata v{version} Reference Documentation (Individual Symbol Pages)...")
+    print(f"Generating Strata v{version} Reference Documentation for Starlight...")
 
-
-    # Clean previous reference dir to avoid stale files
-    if REF_DIR.exists():
-        shutil.rmtree(REF_DIR)
     REF_DIR.mkdir(parents=True, exist_ok=True)
+    expected_files: set[Path] = set()
 
-    all_symbols_index = []
     module_symbols_map = {}
 
     for mod_key, meta in MODULE_METADATA.items():
@@ -1194,51 +1202,38 @@ def main():
             symbols = extract_mojo_symbols(file_path)
             module_symbols.extend(symbols)
 
+        module_symbols = _merge_module_symbols(module_symbols)
         module_symbols_map[mod_key] = module_symbols
 
-        # 1. Generate Module Index Page (e.g. docs/reference/ensemble/index.md)
+        # 1. Generate Module Index Page (e.g. website/src/content/docs/reference/ensemble/index.md)
         index_content = generate_module_index_page(mod_key, meta, module_symbols)
-        (mod_ref_dir / "index.md").write_text(index_content, encoding="utf-8")
+        index_file = mod_ref_dir / "index.md"
+        _write_if_changed(index_file, index_content)
+        expected_files.add(index_file.resolve())
 
-        # 2. Generate Individual Symbol Pages (e.g. docs/reference/ensemble/RandomForestClassifier.md)
+        # 2. Generate Individual Symbol Pages (e.g. website/src/content/docs/reference/ensemble/RandomForestClassifier.md)
         for s in module_symbols:
             sym_page_content = generate_symbol_markdown_page(mod_key, s)
             sym_page_file = mod_ref_dir / f"{s['name']}.md"
-            sym_page_file.write_text(sym_page_content, encoding="utf-8")
+            _write_if_changed(sym_page_file, sym_page_content)
+            expected_files.add(sym_page_file.resolve())
 
-            all_symbols_index.append({
-                "module": mod_key,
-                "name": s["name"],
-                "kind": s.get("kind", "struct"),
-                "summary": s.get("parsed_doc", {}).get("summary", "") or s.get("docstring", ""),
-                "ref_file": f"reference/{mod_key}/{s['name']}",
-                "traits": s.get("traits", ""),
-                "file": s.get("file", "")
-            })
+        print(f"  ✓ Generated website/src/content/docs/reference/{mod_key}/ (1 index + {len(module_symbols)} pages)")
 
-        print(f"  ✓ Generated docs/reference/{mod_key}/ (1 index + {len(module_symbols)} individual pages)")
+    for existing in list(REF_DIR.rglob("*")):
+        if existing.is_file() and existing.resolve() not in expected_files:
+            existing.unlink()
+    for existing_dir in sorted(
+        (p for p in REF_DIR.rglob("*") if p.is_dir()),
+        key=lambda p: len(p.parts),
+        reverse=True,
+    ):
+        try:
+            existing_dir.rmdir()
+        except OSError:
+            pass
 
-    # Write search index
-    search_index_file = DOCS_DIR / "search_index.json"
-    search_index_file.write_text(json.dumps(all_symbols_index, indent=2), encoding="utf-8")
-    print(f"  ✓ Generated {search_index_file.relative_to(ROOT_DIR)} ({len(all_symbols_index)} indexed symbols)")
-
-    # Build client-side static docs bundle
-    build_docs_site_bundle(all_symbols_index, module_symbols_map)
-
-    # Sync static assets to docs/assets
-    src_assets = ROOT_DIR / "assets"
-    dst_assets = DOCS_DIR / "assets"
-    if src_assets.exists():
-        dst_assets.mkdir(parents=True, exist_ok=True)
-        for asset in src_assets.iterdir():
-            if asset.is_file():
-                shutil.copy2(asset, dst_assets / asset.name)
-        print(f"  ✓ Synced {src_assets.relative_to(ROOT_DIR)} to {dst_assets.relative_to(ROOT_DIR)}")
-
-    # Generate sitemap.xml for SEO
-    generate_sitemap(base_url=DOCS_BASE_URL, docs_dir=DOCS_DIR)
-
+    write_site_metadata(version, module_symbols_map)
     print("✨ Documentation generation complete!")
 
 
