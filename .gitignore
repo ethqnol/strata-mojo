@@ -10,3 +10,10 @@ output/
 conda.recipe/
 recipe.yaml
 skills-lock.json
+
+# Astro Starlight website build artifacts & generated API reference
+website/node_modules/
+website/dist/
+website/.astro/
+website/src/content/docs/reference/
+website/src/data/site-meta.json

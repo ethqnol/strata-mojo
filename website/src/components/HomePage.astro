@@ -1,0 +1,279 @@
+---
+import { Code, TabItem, Tabs } from '@astrojs/starlight/components';
+import siteMeta from '../data/site-meta.json';
+
+const pipelineSnippet = `from strata.core import Matrix
+from strata.base import PipelineClassifier
+from strata.preprocessing import StandardScaler
+from strata.ensemble import RandomForestClassifier
+
+var scaler = StandardScaler[DType.float64]()
+var rf = RandomForestClassifier[DType.float64](
+    n_estimators=50, random_state=42
+)
+var pipe = PipelineClassifier(scaler^, rf^)
+pipe.fit(X_train, y_train)
+var preds = pipe.predict(X_test)`;
+
+const clusterSnippet = `from strata.mixture import GaussianMixture
+from strata.cluster import KMeans
+
+var gmm = GaussianMixture(
+    n_components=3,
+    covariance_type="full",
+    random_state=42,
+)
+gmm.fit(X)
+var probs = gmm.predict_proba(X)
+
+var labels = KMeans(n_clusters=3).fit_predict(X)`;
+
+const persistSnippet = `from strata.linear_model import Ridge
+from strata.io import dump, load
+
+var model = Ridge[DType.float64](alpha=0.5)
+model.fit(X_train, y_train)
+
+# Endian-safe binary serialization
+dump(model, "ridge.strata")
+var restored = load[Ridge[DType.float64]](
+    "ridge.strata"
+)
+var preds = restored.predict(X_test)`;
+
+const benchmarkRows = [
+  { name: 'PolynomialFeatures (d=2)', phase: 'fit', strata: '82.4 µs', sklearn: '602.4 µs', speedup: '7.31×', parity: 'Exact match' },
+  { name: 'SGDRegressor', phase: 'predict', strata: '35.2 µs', sklearn: '225.3 µs', speedup: '6.40×', parity: 'R² = 1.0000' },
+  { name: 'LogisticRegression', phase: 'predict', strata: '90.3 µs', sklearn: '524.8 µs', speedup: '5.81×', parity: 'Accuracy 1.0000' },
+  { name: 'DecisionTreeClassifier', phase: 'predict', strata: '53.9 µs', sklearn: '296.6 µs', speedup: '5.50×', parity: 'Accuracy 1.0000' },
+  { name: 'KMeans', phase: 'fit', strata: '778.8 µs', sklearn: '2.49 ms', speedup: '3.19×', parity: 'Exact inertia' },
+  { name: 'LinearRegression', phase: 'fit', strata: '428.0 µs', sklearn: '1.04 ms', speedup: '2.44×', parity: 'R² = 1.0000' },
+];
+---
+
+<div class="strata-home not-content">
+  <section class="strata-hero" aria-label="Introduction">
+    <div>
+      <div class="strata-meta-line">
+        <span class="strata-meta-version">v{siteMeta.version}</span>
+        {' '}&middot; Mojo &ge; 1.0 &middot; {siteMeta.totalModules} modules &middot; {siteMeta.totalSymbols} symbols &middot; MIT
+      </div>
+
+      <h1 class="strata-hero-title">Machine learning in pure Mojo.</h1>
+
+      <p class="strata-hero-subtitle">
+        Scikit-learn-compatible estimators, SIMD-vectorized matrices, sparse algebra,
+        and zero-copy binary persistence compiled directly to native code.
+      </p>
+
+      <div class="strata-install-bar" role="group" aria-label="Install command">
+        <div class="strata-install-cmd">
+          <span class="strata-install-prompt">$</span>
+          <code>pixi add strata -c https://repo.prefix.dev/modular-community</code>
+        </div>
+        <button
+          id="strata-copy-install"
+          class="strata-copy-btn"
+          type="button"
+          data-copy="pixi add strata -c https://repo.prefix.dev/modular-community"
+        >
+          Copy
+        </button>
+      </div>
+
+      <div class="strata-cta-row">
+        <a href="/tutorials/quickstart/" class="strata-btn-primary">
+          Get Started
+        </a>
+        <a href="/reference/core/" class="strata-btn-secondary">
+          API Reference
+        </a>
+        <a
+          href="https://github.com/ethqnol/strata-mojo"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="strata-text-link"
+        >
+          GitHub &#8599;
+        </a>
+      </div>
+    </div>
+
+    <div class="strata-showcase-panel">
+      <Tabs>
+        <TabItem label="Pipeline">
+          <Code code={pipelineSnippet} lang="mojo" />
+        </TabItem>
+        <TabItem label="Clustering">
+          <Code code={clusterSnippet} lang="mojo" />
+        </TabItem>
+        <TabItem label="Persistence">
+          <Code code={persistSnippet} lang="mojo" />
+        </TabItem>
+      </Tabs>
+    </div>
+  </section>
+
+  <section aria-label="Benchmarks against scikit-learn">
+    <div class="strata-section-header">
+      <div>
+        <h2 class="strata-section-title">Benchmarks vs. scikit-learn</h2>
+      </div>
+      <a href="/explanation/benchmarks/" class="strata-section-link">
+        Full 53-benchmark report &rarr;
+      </a>
+    </div>
+
+    <p class="strata-bench-summary">
+      Across 53 single-threaded routines on synthetic workloads:
+      <strong>1.79&times;</strong> overall geometric mean speedup
+      (<strong>2.15&times;</strong> inference, <strong>1.91&times;</strong> training)
+      with verified numerical parity.
+    </p>
+
+    <div class="strata-table-wrap">
+      <table class="strata-bench-table">
+        <thead>
+          <tr>
+            <th>Routine</th>
+            <th>Phase</th>
+            <th>Strata</th>
+            <th>scikit-learn</th>
+            <th>Speedup</th>
+            <th>Parity</th>
+          </tr>
+        </thead>
+        <tbody>
+          {benchmarkRows.map((row) => (
+            <tr>
+              <td class="strata-num">{row.name}</td>
+              <td>{row.phase}</td>
+              <td class="strata-num">{row.strata}</td>
+              <td class="strata-num">{row.sklearn}</td>
+              <td class="strata-speedup">{row.speedup}</td>
+              <td>{row.parity}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section aria-label="Architecture and design">
+    <div class="strata-section-header">
+      <h2 class="strata-section-title">Design</h2>
+    </div>
+
+    <div class="strata-hairline-grid-4">
+      <div class="strata-hairline-cell">
+        <h3>Contiguous SIMD Matrices</h3>
+        <p>
+          Row-major <code>Matrix[dtype]</code> and lifetime-checked <code>MatrixView</code>
+          slices vectorize inner loops without GC or interpreter dispatch.
+        </p>
+      </div>
+      <div class="strata-hairline-cell">
+        <h3>Compile-Time Traits</h3>
+        <p>
+          <code>Transformer</code>, <code>Regressor</code>, <code>Classifier</code>, and
+          <code>Clusterer</code> traits inline pipeline stages without virtual tables.
+        </p>
+      </div>
+      <div class="strata-hairline-cell">
+        <h3>Zero-Copy Binary IO</h3>
+        <p>
+          Persist fitted estimators, scalers, and tree ensembles to disk or byte
+          buffers with versioned header checks via <code>strata.io</code>.
+        </p>
+      </div>
+      <div class="strata-hairline-cell">
+        <h3>Dense &amp; Sparse Solvers</h3>
+        <p>
+          Pure-Mojo trees, SVMs, GMM, and <code>CSRMatrix</code> SpMM kernels alongside
+          BLAS/LAPACK SVD, QR, and Cholesky routines.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <section aria-label="Module reference directory">
+    <div class="strata-section-header">
+      <div>
+        <h2 class="strata-section-title">Modules</h2>
+        <p class="strata-section-meta">
+          {siteMeta.totalModules} modules &middot; {siteMeta.totalSymbols} public structs, traits, and functions extracted from source.
+        </p>
+      </div>
+      <a href="/reference/core/" class="strata-section-link">
+        Browse API reference &rarr;
+      </a>
+    </div>
+
+    <div class="strata-mod-grid">
+      {siteMeta.modules.map((mod) => (
+        <a href={mod.href} class="strata-mod-card">
+          <div class="strata-mod-top">
+            <span class="strata-mod-name">strata.{mod.key}</span>
+            <span class="strata-mod-count">{mod.symbolCount}</span>
+          </div>
+          <div class="strata-mod-title">{mod.title}</div>
+          <div class="strata-mod-desc">{mod.description}</div>
+        </a>
+      ))}
+    </div>
+  </section>
+
+  <section aria-label="Guides and resources">
+    <div class="strata-section-header">
+      <h2 class="strata-section-title">Documentation</h2>
+    </div>
+
+    <div class="strata-guides-grid">
+      <a href="/tutorials/quickstart/" class="strata-guide-card">
+        <h3>Tutorials</h3>
+        <p>Installation with Pixi, LAPACK setup, and composable ML pipelines.</p>
+      </a>
+      <a href="/how-to/model_persistence/" class="strata-guide-card">
+        <h3>How-To Guides</h3>
+        <p>Serialization, hyperparameter search, OOB validation, and sparse ops.</p>
+      </a>
+      <a href="/explanation/memory_and_simd/" class="strata-guide-card">
+        <h3>Concepts</h3>
+        <p>Memory layouts, trait composition, streaming histograms, and benchmarks.</p>
+      </a>
+      <a href="/how-to/editing-docs/" class="strata-guide-card">
+        <h3>Editing Docs</h3>
+        <p>Guide for contributors adding tutorials, guides, or Mojo docstrings.</p>
+      </a>
+    </div>
+  </section>
+
+  <footer class="strata-footer-bar">
+    <span>Strata &middot; Native Machine Learning in Mojo</span>
+    <div class="strata-footer-links">
+      <a href="https://github.com/ethqnol/strata-mojo" target="_blank" rel="noopener noreferrer">GitHub</a>
+      <a href="https://prefix.dev/channels/modular-community/packages/strata" target="_blank" rel="noopener noreferrer">Modular Community</a>
+      <a href="https://github.com/ethqnol/strata-mojo/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener noreferrer">Contributing &amp; Roadmap</a>
+      <a href="https://opensource.org/licenses/MIT" target="_blank" rel="noopener noreferrer">MIT License</a>
+    </div>
+  </footer>
+</div>
+
+<script is:inline>
+  (function () {
+    var btn = document.getElementById('strata-copy-install');
+    if (!btn) return;
+    btn.addEventListener('click', function () {
+      var cmd = btn.getAttribute('data-copy');
+      if (!cmd || !navigator.clipboard) return;
+      navigator.clipboard.writeText(cmd).then(function () {
+        btn.classList.add('copied');
+        btn.textContent = 'Copied';
+        setTimeout(function () {
+          btn.classList.remove('copied');
+          btn.textContent = 'Copy';
+        }, 1600);
+      });
+    });
+  })();
+</script>

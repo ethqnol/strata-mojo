@@ -63,12 +63,9 @@ test-runner = "mojo run -I . scripts/run_tests.mojo"
 test-seq = "mojo run -I . scripts/run_tests.mojo --single-threaded"
 format = "mojo format strata tests"
 format-check = "mojo format strata tests && git diff --exit-code -- strata tests"
-ci = { depends-on = ["format-check", "build", "test-runner", "build-docs"] }
+ci = { depends-on = ["format-check", "build", "test-runner", "generate-docs"] }
 generate-docs = "python scripts/generate_docs.py"
-generate-sitemap = "python scripts/generate_sitemap.py"
-build-docs = { depends-on = ["generate-docs", "generate-sitemap"] }
-serve-docs = "pixi run build-docs && python -m http.server 8000 --directory docs"
-pre-pr = { depends-on = ["format", "build", "test-runner", "generate-docs", "generate-sitemap"] }
+pre-pr = { depends-on = ["format", "build", "test-runner", "generate-docs"] }
 benchmark = "python benchmarks/runner.py --suite all --scale small"
 benchmark-quick = "python benchmarks/runner.py --suite all --scale quick"
 benchmark-medium = "python benchmarks/runner.py --suite all --scale medium"
@@ -80,3 +77,15 @@ benchmark-neighbors = "python benchmarks/runner.py --suite neighbors"
 benchmark-preprocessing = "python benchmarks/runner.py --suite preprocessing"
 benchmark-linalg = "python benchmarks/runner.py --suite linalg"
 benchmark-naive-bayes = "python benchmarks/runner.py --suite naive_bayes"
+
+[feature.docs.dependencies]
+nodejs = "22.*"
+
+[feature.docs.tasks]
+website-install = "npm ci --prefix website"
+build-docs = "python scripts/generate_docs.py && npm run build --prefix website"
+serve-docs = "python scripts/generate_docs.py && npm run dev --prefix website"
+preview-docs = "python scripts/generate_docs.py && npm run build --prefix website && npm run preview --prefix website"
+
+[environments]
+docs = ["docs"]

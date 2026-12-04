@@ -45,7 +45,7 @@ jobs:
         run: pixi run build
 
   docs-check:
-    name: Documentation & Sitemap Check
+    name: Documentation & Website Build Check
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Repository
@@ -54,10 +54,14 @@ jobs:
       - name: Setup Pixi Environment
         uses: prefix-dev/setup-pixi@v0.8.3
         with:
+          environments: docs
           cache: true
 
-      - name: Build Documentation
-        run: pixi run build-docs
+      - name: Install Website Dependencies
+        run: pixi run -e docs website-install
+
+      - name: Build Documentation & Starlight Site
+        run: pixi run -e docs build-docs
 
   test:
     name: Test Suite
