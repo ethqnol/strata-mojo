@@ -8,6 +8,11 @@ from std.testing import (
     assert_almost_equal,
 )
 from strata.core.matrix import Matrix
+from strata.core.dataset import Dataset
+from strata.base.estimator import (
+    fit as fit_dataset,
+    predict as predict_dataset,
+)
 from strata.cluster.optics import OPTICS
 from strata.cluster.dbscan import DBSCAN
 from strata.utils.random import PRNG
@@ -541,6 +546,67 @@ def test_optics_float32_core_distances_match_across_algorithms() raises:
     for i in range(X.rows):
         assert_equal(kd.core_distances_[i], brute.core_distances_[i])
         assert_equal(kd.ordering_[i], brute.ordering_[i])
+
+
+def test_optics_copy_is_independent_of_refit() raises:
+    var X = _two_groups()
+    var optics = OPTICS(min_samples=2)
+    optics.fit(X)
+    var snapshot = optics.copy()
+    var labels = optics.labels_.copy()
+    var reach = optics.reachability_.copy()
+
+    optics.fit(_blobs_with_noise())
+    assert_equal(optics.n_features_in_, 2)
+    assert_equal(len(optics.labels_), 132)
+    assert_equal(snapshot.n_features_in_, 1)
+    assert_equal(len(snapshot.ordering_), 8)
+    var again = snapshot.predict(X)
+    for i in range(8):
+        assert_equal(snapshot.labels_[i], labels[i])
+        assert_equal(snapshot.reachability_[i], reach[i])
+        assert_equal(again[i], labels[i])
+
+
+def test_optics_failed_refit_keeps_previous_model() raises:
+    var X = _two_groups()
+    var optics = OPTICS[DType.float32](min_samples=2)
+    optics.fit(X)
+    var labels = optics.labels_.copy()
+    var ordering = optics.ordering_.copy()
+
+    # Too few samples for min_samples, then a value that overflows float32.
+    with assert_raises():
+        optics.fit(_column([1.0]))
+    with assert_raises(contains="compute_dtype"):
+        optics.fit(_column([0.0, 1.0, 1.0e300]))
+
+    assert_true(optics.is_fitted)
+    assert_equal(optics.n_features_in_, 1)
+    assert_equal(len(optics.labels_), 8)
+    for i in range(8):
+        assert_equal(optics.labels_[i], labels[i])
+        assert_equal(optics.ordering_[i], ordering[i])
+    _ = optics.predict(X)
+
+
+def test_optics_integer_input_and_dataset_functions() raises:
+    var expected: List[Int] = [0, 0, 0, 0, 1, 1, 1, 1]
+    var from_ints = OPTICS(min_samples=2)
+    var labels = from_ints.fit_predict(_two_groups().cast[DType.int64]())
+    for i in range(8):
+        assert_equal(labels[i], expected[i])
+
+    var targets = List[Scalar[DType.float64]](length=8, fill=0.0)
+    var ds = Dataset[DType.float64, DType.float64](_two_groups(), targets^)
+    var optics = OPTICS(min_samples=2)
+    fit_dataset[OPTICS[DType.float64], DType.float64, DType.float64](optics, ds)
+    var preds = predict_dataset[
+        OPTICS[DType.float64], DType.float64, DType.float64
+    ](optics, ds)
+    for i in range(8):
+        assert_equal(optics.labels_[i], expected[i])
+        assert_equal(preds[i], expected[i])
 
 
 def test_optics_errors() raises:

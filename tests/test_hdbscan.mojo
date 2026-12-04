@@ -7,6 +7,11 @@ from std.testing import (
     assert_almost_equal,
 )
 from strata.core.matrix import Matrix
+from strata.core.dataset import Dataset
+from strata.base.estimator import (
+    fit as fit_dataset,
+    predict as predict_dataset,
+)
 from strata.cluster.hdbscan import HDBSCAN
 
 
@@ -420,6 +425,67 @@ def test_hdbscan_predict_scales_distances_by_alpha() raises:
     assert_equal(a[0], plain.labels_[1])
     assert_equal(b[0], -1)
     assert_equal(b[1], plain.labels_[1])
+
+
+def test_hdbscan_copy_is_independent_of_refit() raises:
+    var X = _seven_points()
+    var hdb = HDBSCAN(min_cluster_size=2, min_samples=2)
+    hdb.fit(X)
+    var snapshot = hdb.copy()
+    var labels = hdb.labels_.copy()
+    var probs = hdb.probabilities_.copy()
+
+    var X2 = Matrix[DType.float64](6, 2)
+    for i in range(6):
+        X2[i, 0] = Float64(i // 3) * 10.0 + Float64(i % 3) * 0.1
+        X2[i, 1] = Float64(i % 3) * 0.2
+    hdb.fit(X2)
+    assert_equal(hdb.n_features_in_, 2)
+    assert_equal(len(hdb.labels_), 6)
+    assert_equal(snapshot.n_features_in_, 1)
+    var again = snapshot.predict(X)
+    for i in range(7):
+        assert_equal(snapshot.labels_[i], labels[i])
+        assert_equal(snapshot.probabilities_[i], probs[i])
+        assert_equal(again[i], labels[i])
+
+
+def test_hdbscan_failed_refit_keeps_previous_model() raises:
+    var X = _seven_points()
+    var hdb = HDBSCAN[DType.float32](min_cluster_size=2, min_samples=2)
+    hdb.fit(X)
+    var labels = hdb.labels_.copy()
+
+    # A single sample, then a value that overflows float32 after casting.
+    with assert_raises():
+        hdb.fit(_column([1.0]))
+    with assert_raises(contains="compute_dtype"):
+        hdb.fit(_column([0.0, 1.0, 1.0e300]))
+
+    assert_true(hdb.is_fitted)
+    assert_equal(hdb.n_features_in_, 1)
+    _assert_labels(hdb.labels_, labels)
+    _assert_labels(hdb.predict(X), labels)
+
+
+def test_hdbscan_integer_input_and_dataset_functions() raises:
+    var expected: List[Int] = [1, 1, 2, 2, 0, 0, 0]
+    var from_ints = HDBSCAN(min_cluster_size=2, min_samples=1)
+    _assert_labels(
+        from_ints.fit_predict(_seven_points().cast[DType.int64]()), expected
+    )
+
+    var targets = List[Scalar[DType.float64]](length=7, fill=0.0)
+    var ds = Dataset[DType.float64, DType.float64](_seven_points(), targets^)
+    var hdb = HDBSCAN(min_cluster_size=2, min_samples=1)
+    fit_dataset[HDBSCAN[DType.float64], DType.float64, DType.float64](hdb, ds)
+    _assert_labels(hdb.labels_, expected)
+    _assert_labels(
+        predict_dataset[HDBSCAN[DType.float64], DType.float64, DType.float64](
+            hdb, ds
+        ),
+        expected,
+    )
 
 
 def test_hdbscan_float32() raises:

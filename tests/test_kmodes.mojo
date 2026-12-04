@@ -6,6 +6,11 @@ from std.testing import (
     assert_raises,
 )
 from strata.core.matrix import Matrix
+from strata.core.dataset import Dataset
+from strata.base.estimator import (
+    fit as fit_dataset,
+    predict as predict_dataset,
+)
 from strata.cluster.kmodes import KModes
 from strata.utils.random import PRNG
 
@@ -329,6 +334,60 @@ def test_kmodes_integer_input_is_exact() raises:
     var km64 = KModes(n_clusters=2)
     km64.fit(near)
     assert_true(km64.labels_[0] != km64.labels_[1])
+
+
+def test_kmodes_copy_is_independent_of_refit() raises:
+    var X = _three_groups()
+    var km = KModes(n_clusters=3)
+    km.fit(X)
+    var snapshot = km.copy()
+    var labels = km.labels_.copy()
+
+    # Refit the original on a different shape.
+    km.fit(_random_categorical(30, 5, 3, 2))
+    assert_equal(km.n_features_in_, 5)
+    assert_equal(snapshot.n_features_in_, 3)
+    assert_equal(snapshot.cluster_centroids_.cols, 3)
+    assert_equal(snapshot.cost_, 3.0)
+    var again = snapshot.predict(X)
+    for i in range(X.rows):
+        assert_equal(snapshot.labels_[i], labels[i])
+        assert_equal(again[i], labels[i])
+
+
+def test_kmodes_failed_refit_keeps_previous_model() raises:
+    var X = _three_groups()
+    var km = KModes(n_clusters=3)
+    km.fit(X)
+    var labels = km.labels_.copy()
+
+    # Fails after categories are encoded: 2^60 and 2^60 + 1 collide.
+    var big = Matrix[DType.int64](4, 1)
+    for i in range(4):
+        big[i, 0] = Int64(1 << 60) + Int64(i % 2)
+    with assert_raises(contains="not distinct"):
+        km.fit(big)
+
+    assert_true(km.is_fitted)
+    assert_equal(km.n_features_in_, 3)
+    assert_equal(km.cost_, 3.0)
+    assert_equal(len(km.labels_), X.rows)
+    for i in range(X.rows):
+        assert_equal(km.labels_[i], labels[i])
+    _ = km.predict(X)
+
+
+def test_kmodes_dataset_functions() raises:
+    var targets = List[Scalar[DType.float64]](length=14, fill=0.0)
+    var ds = Dataset[DType.float64, DType.float64](_three_groups(), targets^)
+    var km = KModes(n_clusters=3)
+    fit_dataset[KModes[DType.float64], DType.float64, DType.float64](km, ds)
+    var preds = predict_dataset[
+        KModes[DType.float64], DType.float64, DType.float64
+    ](km, ds)
+    for i in range(14):
+        assert_equal(preds[i], km.labels_[i])
+    assert_equal(km.cost_, 3.0)
 
 
 def test_kmodes_errors() raises:
