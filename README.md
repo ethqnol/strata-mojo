@@ -148,10 +148,10 @@ def main() raises:
     var preds = pipe.predict(X)
 ```
 
-### Clustering (KMeans & DBSCAN)
+### Clustering (KMeans, DBSCAN, OPTICS, HDBSCAN, KModes)
 
 ```mojo
-from strata import Matrix, KMeans, MiniBatchKMeans, DBSCAN
+from strata import Matrix, KMeans, MiniBatchKMeans, DBSCAN, OPTICS, HDBSCAN, KModes
 
 def main() raises:
     var X = Matrix[DType.float64](100, 2, 0)
@@ -170,6 +170,20 @@ def main() raises:
     # 3. Online streaming mini-batch clustering
     var mbk = MiniBatchKMeans(n_clusters=3, batch_size=32, random_state=42)
     mbk.partial_fit(X)
+
+    # 4. OPTICS reachability ordering with Xi-steep cluster extraction
+    var optics = OPTICS(min_samples=5, xi=0.05)
+    var op_labels = optics.fit_predict(X)
+    var reach = optics.reachability_.copy()
+
+    # 5. HDBSCAN: clusters of varying density, no eps to tune
+    var hdbscan = HDBSCAN(min_cluster_size=10)
+    var hdb_labels = hdbscan.fit_predict(X)
+    var strengths = hdbscan.probabilities_.copy()
+
+    # 6. KModes for categorical codes (matching dissimilarity, mode centroids)
+    var kmodes = KModes(n_clusters=3, init="cao")
+    var km_cat_labels = kmodes.fit_predict(X_categorical)
 ```
 
 ### Support Vector Machines (LinearSVC & LinearSVR)
@@ -278,7 +292,7 @@ def main() raises:
 - **`strata.io`**: `BufferWriter`, `BufferReader`, `Serializable`, `dump`, `load`, `dumps`, `loads` (zero-copy, endian-safe binary model persistence).
 - **`strata.neighbors`**: `NearestNeighbors`, `KNeighborsClassifier`, `KNeighborsRegressor`, `KDTree`, and distance metrics (`euclidean`, `manhattan`, `chebyshev`, `minkowski`, `cosine`, `pairwise_distances`).
 - **`strata.decomposition`**: `PCA` (with whitening and sign-flip), `TruncatedSVD` (dense and sparse CSR via SpMM).
-- **`strata.cluster`**: `KMeans` (k-means++, Lloyd's algorithm, distance-space transforms), `MiniBatchKMeans` (streaming online updates, EWMA inertia smoothing, `partial_fit`), `DBSCAN` (spatial density clustering, core sample indexing, non-parametric noise rejection).
+- **`strata.cluster`**: `KMeans` (k-means++, Lloyd's algorithm, distance-space transforms), `MiniBatchKMeans` (streaming online updates, EWMA inertia smoothing, `partial_fit`), `DBSCAN` (spatial density clustering, core sample indexing, non-parametric noise rejection), `OPTICS` (reachability ordering with Xi-steep and DBSCAN-style extraction), `HDBSCAN` (hierarchical density clustering with excess-of-mass or leaf selection and membership probabilities), `KModes` (categorical clustering with Cao, Huang, and random initialization).
 - **`strata.preprocessing`**: `StandardScaler`, `MinMaxScaler`, `RobustScaler`, `Normalizer`, `OneHotEncoder`, `OrdinalEncoder`, `LabelEncoder`, `SimpleImputer`, `Binarizer`, `PolynomialFeatures`.
 - **`strata.model_selection`**: `train_test_split`, `KFold`, `StratifiedKFold`, `TimeSeriesSplit`, `ShuffleSplit`, `StratifiedShuffleSplit`, `cross_val_score`, `cross_val_predict`, `cross_validate`, `GridSearchRegressor`, `GridSearchClassifier`, `RandomizedSearchRegressor`, `RandomizedSearchClassifier`.
 - **`strata.metrics`**:

@@ -155,11 +155,14 @@ MODULE_METADATA = {
     },
     "cluster": {
         "title": "Clustering Algorithms",
-        "description": "Geometric partitioning K-Means with k-means++ initialization, streaming MiniBatchKMeans, and non-parametric density-based DBSCAN spatial clustering.",
+        "description": "Geometric partitioning K-Means with k-means++ initialization, streaming MiniBatchKMeans, density-based DBSCAN, OPTICS, and HDBSCAN spatial clustering, and KModes for categorical data.",
         "files": [
             "cluster/kmeans.mojo",
             "cluster/minibatch_kmeans.mojo",
             "cluster/dbscan.mojo",
+            "cluster/optics.mojo",
+            "cluster/hdbscan.mojo",
+            "cluster/kmodes.mojo",
         ]
     },
     "mixture": {
