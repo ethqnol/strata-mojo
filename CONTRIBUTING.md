@@ -136,6 +136,19 @@ Estimators implement base traits from `strata.base`:
 
 ---
 
+## PRs
+
+Keep PRs small, focused, and easy to review. Each pull request should address a single issue or feature (e.g. one bug or one estimator). If a change touches unrelated parts of the codebase, split it into separate PRs.
+
+Before opening a PR:
+* **Link the issue:** Reference the relevant issue number (e.g., `Fixes #123`) in the description.
+* **Include tests:** Add or update unit tests covering your changes, and verify the full test suite passes locally.
+* **Keep the diff clean:** Run the linter and formatter, and avoid unrelated whitespace or styling changes.
+* **Write a clear description:** Explain *what* changed and *why*, including screenshots or logs for UI or behavior updates.
+
+Draft PRs are welcome early if you want feedback on your approach before finishing implementation.
+
+
 ## 5. Docstring Guidelines
 
 All public structs, traits, constructors, and functions must include docstrings conforming to the format parsed by `scripts/generate_docs.py`.
