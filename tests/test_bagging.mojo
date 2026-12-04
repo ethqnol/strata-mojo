@@ -16,6 +16,7 @@ from strata import (
 from strata.ensemble import BaggingRegressor
 
 comptime F64 = DType.float64
+comptime F32 = DType.float32
 comptime TreeR = DecisionTreeRegressor[F64]
 comptime LinReg = LinearRegression[F64]
 
@@ -309,6 +310,29 @@ def test_regressor_single_sample_single_feature_oob_uncovered() raises:
     assert_equal(len(reg.oob_prediction_), 1)
     assert_true(isnan(reg.oob_prediction_[0]))
     assert_true(isnan(reg.oob_score_))
+
+
+# ---------------------------------------------------------------------------
+# Dtypes
+# ---------------------------------------------------------------------------
+
+
+def test_regressor_float32_features_and_integer_targets() raises:
+    # Regressor: float32 X, int32 targets on an exact line y = 2 x + 1.
+    var X = Matrix[F32](8, 1, 0.0)
+    for i in range(8):
+        X[i, 0] = Float32(i)
+    var yi = List[Scalar[DType.int32]](capacity=8)
+    for i in range(8):
+        yi.append(Int32(2 * i + 1))
+    var reg = BaggingRegressor[LinReg](
+        LinReg(), n_estimators=4, random_state=13
+    )
+    reg.fit(X, yi)
+    var pred: List[Float32] = reg.predict(X)
+    for i in range(8):
+        # float32 output: ~1e-6 relative rounding on values up to 15.
+        assert_almost_equal(pred[i], Float32(2 * i + 1), atol=1e-4)
 
 
 # ---------------------------------------------------------------------------
