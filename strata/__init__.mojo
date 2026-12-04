@@ -131,6 +131,8 @@ from .ensemble import (
     RandomForestClassifier,
     HistGradientBoostingRegressor,
     HistGradientBoostingClassifier,
+    BaggingClassifier,
+    BaggingRegressor,
 )
 from .neighbors import (
     euclidean_distance,
