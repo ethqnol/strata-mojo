@@ -296,8 +296,10 @@ Run through these checks before submitting a PR:
    Ensure 100% of tests pass.
 4. **Documentation**:
    ```bash
-   pixi run generate-docs
+   pixi run generate-docs          # Regenerate API reference Markdown & homepage metadata
+   pixi run -e docs serve-docs     # Live-reloading local Astro Starlight preview
+   pixi run -e docs build-docs     # Full production Starlight build (website/dist/)
    ```
-   Ensure docstrings follow Section 5 and generated docs build without issues.
+   Ensure docstrings follow Section 5, generated docs build cleanly, and see [`website/README.md`](./website/README.md) for adding guides or customizing the homepage.
 5. **Git branch**:
    Work on a topic branch (`feat/feature-name`) and open PR against `main`.

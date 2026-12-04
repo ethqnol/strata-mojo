@@ -130,7 +130,7 @@ All public structs, traits, constructors, methods, and functions must follow the
    - `Raises:` — exception types and trigger conditions
    - `Examples:` — fenced Mojo block (` ```mojo ... ``` `)
 4. **LaTeX math**: Use `$ ... $` inline and `$$ ... $$` for display equations, escaping backslashes as `\\` inside Mojo string literals (`\\sum`, `\\mid`, `\\|w\\|_2`). Never use raw ASCII `||...||` bars (they break Markdown tables).
-5. **Doc generator registration**: When adding a public file or module, register it in `MODULE_METADATA` inside `scripts/generate_docs.py`, run `pixi run build-docs`, and inspect the generated pages under `docs/reference/` to verify signatures, tables, LaTeX, and examples render cleanly.
+5. **Doc generator registration**: When adding a public file or module, register it in `MODULE_METADATA` inside `scripts/generate_docs.py`, run `pixi run -e docs build-docs` (or `pixi run generate-docs`), and inspect the generated pages under `website/src/content/docs/reference/` to verify signatures, tables, LaTeX, and examples render cleanly. For adding guides or editing the homepage, see [`website/README.md`](./website/README.md).
 
 ---
 
@@ -154,9 +154,11 @@ pixi run format-check      # Verify formatting without modifying files
 pixi run build             # Precompile strata into strata.mojoc (must have 0 warnings/errors)
 pixi run test-<module>     # Run a targeted test module during development
 pixi run test-runner       # Run all tests/test_*.mojo suites in parallel
-pixi run build-docs        # Regenerate docs/reference/, data.js, search_index.json, sitemap.xml
-pixi run pre-pr            # Full pre-PR suite: format, build, test-runner, generate-docs, generate-sitemap
-pixi run ci                # Mirrors GitHub Actions CI: format-check, build, test-runner, build-docs
+pixi run generate-docs     # Regenerate website/src/content/docs/reference/ and site-meta.json
+pixi run -e docs build-docs # Regenerate API docs and run full Astro Starlight build
+pixi run -e docs serve-docs # Preview the Astro Starlight site locally with live reload
+pixi run pre-pr            # Full pre-PR suite: format, build, test-runner, generate-docs
+pixi run ci                # Mirrors GitHub Actions CI: format-check, build, test-runner, generate-docs
 ```
 
 For performance-sensitive estimators or kernels, also benchmark against scikit-learn via `pixi run benchmark-quick` or `python benchmarks/runner.py`.
