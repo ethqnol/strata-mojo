@@ -711,6 +711,35 @@ def test_regressor_float32_features_and_integer_targets() raises:
 # ---------------------------------------------------------------------------
 
 
+def test_classifier_copy_isolation_across_refit() raises:
+    var X2 = Matrix[F64](6, 2, 0.0)
+    var y2: List[Scalar[DType.int32]] = [0, 0, 0, 1, 1, 1]
+    for i in range(6):
+        X2[i, 0] = Float64(i)
+        X2[i, 1] = Float64(i % 2)
+    var data3 = _rare_class_data()
+
+    var clf = BaggingClassifier[TreeC](TreeC(), n_estimators=3, random_state=1)
+    clf.fit(X2, y2)
+    var before = clf.predict_proba(X2)
+    var snap = clf.copy()
+    var snap2 = BaggingClassifier[TreeC](copy=clf)
+    clf.fit(data3[0], data3[1])
+    assert_equal(clf.n_classes_, 3)
+    assert_equal(clf.n_features_in_, 4)
+
+    var snaps = [snap^, snap2^]
+    for s in range(2):
+        assert_equal(snaps[s].n_classes_, 2)
+        assert_equal(snaps[s].n_features_in_, 2)
+        _assert_lists_equal(snaps[s].classes_, [0, 1])
+        assert_equal(len(snaps[s].estimators_samples_[0]), 6)
+        var after = snaps[s].predict_proba(X2)
+        for i in range(6):
+            for k in range(2):
+                assert_equal(after[i, k], before[i, k])
+
+
 def test_regressor_copy_isolation_across_refit() raises:
     var X2 = Matrix[F64](6, 2, 0.0)
     for i in range(6):
@@ -728,6 +757,49 @@ def test_regressor_copy_isolation_across_refit() raises:
     var rafter = rsnap.predict(X2)
     for i in range(6):
         assert_equal(rafter[i], rbefore[i])
+
+
+def test_classifier_failing_refit_preserves_fitted_state() raises:
+    # Classifier: GaussianNB with 2 fixed priors fails inside member fitting
+    # once the refit data has 3 classes.
+    var X = Matrix[F64](6, 1, 0.0)
+    var y: List[Scalar[DType.int32]] = [0, 0, 0, 1, 1, 1]
+    for i in range(6):
+        X[i, 0] = Float64(i) + (5.0 if i >= 3 else 0.0)
+    var priors = List[Scalar[F64]]()
+    priors.append(0.5)
+    priors.append(0.5)
+    var clf = BaggingClassifier[NB](
+        NB(priors=priors^), n_estimators=3, bootstrap=False
+    )
+    clf.fit(X, y)
+    var before = clf.predict_proba(X)
+    var samples_before = clf.estimators_samples_.copy()
+
+    var X3 = Matrix[F64](9, 2, 0.0)
+    var y3 = List[Scalar[DType.int32]](capacity=9)
+    for i in range(9):
+        X3[i, 0] = Float64(i * 4)
+        X3[i, 1] = Float64(i % 2)
+        y3.append(Int32(i // 3))
+    with assert_raises(contains="InvalidParameterError"):
+        clf.fit(X3, y3)
+    var X_nan = Matrix[F64](6, 1, 1.0)
+    X_nan[2, 0] = nan[F64]()
+    with assert_raises(contains="InvalidParameterError"):
+        clf.fit(X_nan, y)
+
+    assert_true(clf.is_fitted)
+    assert_equal(clf.n_classes_, 2)
+    assert_equal(clf.n_features_in_, 1)
+    _assert_lists_equal(clf.classes_, [0, 1])
+    assert_equal(len(clf.estimators_), 3)
+    for m in range(3):
+        _assert_lists_equal(clf.estimators_samples_[m], samples_before[m])
+    var after = clf.predict_proba(X)
+    for i in range(6):
+        for k in range(2):
+            assert_equal(after[i, k], before[i, k])
 
 
 def test_regressor_failing_refit_preserves_fitted_state() raises:
