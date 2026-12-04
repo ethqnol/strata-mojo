@@ -10,20 +10,61 @@ from std.testing import (
 
 from strata import (
     Matrix,
+    DecisionTreeClassifier,
     DecisionTreeRegressor,
+    GaussianNB,
     LinearRegression,
 )
-from strata.ensemble import BaggingRegressor
+from strata.ensemble import BaggingClassifier, BaggingRegressor
 
 comptime F64 = DType.float64
 comptime F32 = DType.float32
+comptime TreeC = DecisionTreeClassifier[F64]
 comptime TreeR = DecisionTreeRegressor[F64]
+comptime NB = GaussianNB[F64]
 comptime LinReg = LinearRegression[F64]
 
 
 # ---------------------------------------------------------------------------
 # Datasets
 # ---------------------------------------------------------------------------
+
+
+def _rare_class_data() -> Tuple[Matrix[F64], List[Scalar[DType.int32]]]:
+    """13 x 4 data, labels {-1, 5, 10} with a single sample of class 10.
+
+    Column 3 is constant; labels are interleaved so the first label seen is 5.
+    """
+    var X = Matrix[F64](13, 4, 0.0)
+    var y = List[Scalar[DType.int32]](capacity=13)
+    for i in range(12):
+        var label = 5 if i % 2 == 0 else -1
+        var offset = 10.0 if label == 5 else 0.0
+        X[i, 0] = offset + Float64(i) * 0.25
+        X[i, 1] = Float64((i * 7) % 5)
+        X[i, 2] = Float64(i % 3) - 1.0
+        X[i, 3] = 2.0
+        y.append(Int32(label))
+    X[12, 0] = 30.0
+    X[12, 1] = 4.0
+    X[12, 2] = 1.0
+    X[12, 3] = 2.0
+    y.append(Int32(10))
+    return (X^, y^)
+
+
+def _rare_class_test_points() -> Matrix[F64]:
+    var X = Matrix[F64](6, 4, 2.0)
+    X[0, 0] = -3.0
+    X[1, 0] = 5.0
+    X[2, 0] = 11.0
+    X[3, 0] = 20.0
+    X[4, 0] = 29.0
+    X[5, 0] = 100.0
+    for i in range(6):
+        X[i, 1] = Float64(i % 5)
+        X[i, 2] = Float64(i % 3) - 1.0
+    return X^
 
 
 def _reg_data() -> Tuple[Matrix[F64], List[Float64]]:
@@ -70,9 +111,81 @@ def _contains(xs: List[Int], v: Int) -> Bool:
     return False
 
 
+def _assert_lists_equal(a: List[Int], b: List[Int]) raises:
+    assert_equal(len(a), len(b))
+    for i in range(len(a)):
+        assert_equal(a[i], b[i])
+
+
 # ---------------------------------------------------------------------------
 # Parity with the base estimator when nothing is resampled
 # ---------------------------------------------------------------------------
+
+
+def test_classifier_no_resampling_matches_base_tree() raises:
+    var data = _rare_class_data()
+    var X_test = _rare_class_test_points()
+
+    var base = TreeC(max_depth=2, random_state=7)
+    base.fit(data[0], data[1])
+
+    var bag = BaggingClassifier[TreeC](
+        TreeC(max_depth=2, random_state=7),
+        n_estimators=4,
+        bootstrap=False,
+    )
+    bag.fit(data[0], data[1])
+
+    assert_true(bag.is_fitted)
+    assert_equal(bag.n_features_in_, 4)
+    assert_equal(bag.n_classes_, 3)
+    _assert_lists_equal(bag.classes_, [-1, 5, 10])
+    assert_equal(len(bag.estimators_), 4)
+
+    # Without replacement at max_samples=1.0: every row exactly once, all cols.
+    for m in range(4):
+        var s = bag.estimators_samples_[m].copy()
+        sort(s)
+        _assert_lists_equal(s, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
+        _assert_lists_equal(bag.estimators_features_[m], [0, 1, 2, 3])
+
+    var Xs = [data[0].copy(), X_test.copy()]
+    for t in range(2):
+        var p_base = base.predict_proba(Xs[t])
+        var p_bag = bag.predict_proba(Xs[t])
+        assert_equal(p_bag.rows, p_base.rows)
+        assert_equal(p_bag.cols, 3)
+        for i in range(p_base.rows):
+            for k in range(3):
+                # Mean of 4 identical values: only summation rounding.
+                assert_almost_equal(p_bag[i, k], p_base[i, k], atol=1e-12)
+        _assert_lists_equal(bag.predict(Xs[t]), base.predict(Xs[t]))
+
+
+def test_classifier_no_resampling_matches_gaussian_nb() raises:
+    var data = _rare_class_data()
+    var X_test = _rare_class_test_points()
+    # Drop the constant column: GaussianNB is fine with it, but keep the
+    # comparison about bagging rather than variance smoothing.
+    var cols: List[Int] = [0, 1, 2]
+    var X = data[0].select_columns(cols)
+    var Xt = X_test.select_columns(cols)
+
+    var base = NB()
+    base.fit(X, data[1])
+    var bag = BaggingClassifier[NB](NB(), n_estimators=3, bootstrap=False)
+    bag.fit(X, data[1])
+
+    var p_base = base.predict_proba(Xt)
+    var p_bag = bag.predict_proba(Xt)
+    assert_equal(p_bag.cols, 3)
+    for i in range(Xt.rows):
+        for k in range(3):
+            # Members see rows in a different order, so per-class sums differ
+            # by a few ulps before exp(); 1e-10 bounds that, not a model gap.
+            assert_almost_equal(p_bag[i, k], p_base[i, k], atol=1e-10)
+    _assert_lists_equal(bag.predict(Xt), base.predict(Xt))
+    _assert_lists_equal(bag.predict(X), base.predict(X))
 
 
 def test_regressor_no_resampling_matches_base_tree() raises:
@@ -385,6 +498,37 @@ def test_regressor_failing_refit_preserves_fitted_state() raises:
 # ---------------------------------------------------------------------------
 # Errors
 # ---------------------------------------------------------------------------
+
+
+def test_classifier_invalid_hyperparameters_raise() raises:
+    var data = _rare_class_data()
+
+    var bad_ratios: List[Float64] = [
+        0.0,
+        -0.5,
+        1.5,
+        nan[F64](),
+        inf[F64](),
+    ]
+    for r in range(len(bad_ratios)):
+        with assert_raises(contains="InvalidParameterError"):
+            var b = BaggingClassifier[TreeC](TreeC(), max_samples=bad_ratios[r])
+            b.fit(data[0], data[1])
+
+    var bad_counts: List[Int] = [0, -1]
+    for r in range(len(bad_counts)):
+        with assert_raises(contains="InvalidParameterError"):
+            var b = BaggingClassifier[TreeC](
+                TreeC(), n_estimators=bad_counts[r]
+            )
+            b.fit(data[0], data[1])
+
+    # OOB needs bootstrap.
+    with assert_raises(contains="InvalidParameterError"):
+        var b = BaggingClassifier[TreeC](
+            TreeC(), bootstrap=False, oob_score=True
+        )
+        b.fit(data[0], data[1])
 
 
 def test_regressor_invalid_hyperparameters_raise() raises:

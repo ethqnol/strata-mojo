@@ -17,6 +17,9 @@ from ._bagging import (
     gather,
     gather_cols,
     in_bag_mask,
+    present_classes,
+    add_aligned_proba,
+    argmax_row,
     r2_from_lists,
 )
 
@@ -24,7 +27,7 @@ from ._bagging import (
 struct BaggingClassifier[
     E: Classifier,
     compute_dtype: DType = DType.float64,
-](Copyable, Movable):
+](Classifier, Copyable, Movable):
     """Bagging ensemble classifier over copies of an arbitrary base classifier.
 
     Each member is a copy of the unfitted `estimator` template trained on a
@@ -193,6 +196,181 @@ struct BaggingClassifier[
             Self: Independent copy including every fitted member.
         """
         return Self(copy=self)
+
+    def fit[
+        feat_dtype: DType, target_dtype: DType
+    ](mut self, X: Matrix[feat_dtype], y: List[Scalar[target_dtype]]) raises:
+        """Fits every member on its own row and column subset of (X, y).
+
+        Labels are encoded to $0..K-1$ before members see them. On failure the
+        previously fitted state is left unchanged.
+
+        Args:
+            X: Training feature matrix of shape $(N, D)$.
+            y: Target class labels of length $N$.
+
+        Raises:
+            DimensionMismatchError: If X is empty or len(y) != N.
+            InvalidParameterError: If X contains NaN/Inf, a hyperparameter is
+                invalid, or max_samples draws fewer than one row.
+        """
+        check_X_y(X, y)
+        validate_bagging_params(
+            self.n_estimators,
+            self.max_samples,
+            self.max_features,
+            self.bootstrap,
+            self.oob_score,
+        )
+        var n_samples = X.rows
+        var n_features = X.cols
+        var counts = resolve_draw_counts(
+            n_samples, n_features, self.max_samples, self.max_features
+        )
+        var n_draw = counts[0]
+        var n_feat = counts[1]
+
+        # Sorted unique labels, then encode each label by its rank.
+        var sorted_y = List[Int](capacity=n_samples)
+        for i in range(n_samples):
+            sorted_y.append(Int(y[i]))
+        sort(sorted_y)
+        var classes = List[Int]()
+        classes.append(sorted_y[0])
+        for i in range(1, n_samples):
+            if sorted_y[i] != sorted_y[i - 1]:
+                classes.append(sorted_y[i])
+        var n_classes = len(classes)
+
+        var y_enc = List[Int](capacity=n_samples)
+        for i in range(n_samples):
+            var label = Int(y[i])
+            var lo = 0
+            var hi = n_classes - 1
+            while lo < hi:
+                var mid = lo + (hi - lo) // 2
+                if classes[mid] < label:
+                    lo = mid + 1
+                else:
+                    hi = mid
+            y_enc.append(lo)
+
+        var X_c = X.cast[Self.compute_dtype]()
+        var master = PRNG(self.random_state)
+
+        var members = List[Self.E](capacity=self.n_estimators)
+        var samples_all = List[List[Int]](capacity=self.n_estimators)
+        var features_all = List[List[Int]](capacity=self.n_estimators)
+        var classes_all = List[List[Int]](capacity=self.n_estimators)
+
+        for _ in range(self.n_estimators):
+            var rng = PRNG(Int(master.next_u64() % UInt64(2147483647)))
+            var samples = draw_indices(n_samples, n_draw, self.bootstrap, rng)
+            var features = draw_indices(
+                n_features, n_feat, self.bootstrap_features, rng
+            )
+            if self.bootstrap_features:
+                features = sorted_copy(features)
+
+            var X_sub = gather(X_c, samples, features)
+            var y_sub = List[Scalar[DType.int64]](capacity=n_draw)
+            for i in range(n_draw):
+                y_sub.append(Scalar[DType.int64](y_enc[samples[i]]))
+            var present = present_classes(y_enc, samples, n_classes)
+
+            var member = self.estimator.copy()
+            member.fit[Self.compute_dtype, DType.int64](X_sub, y_sub)
+
+            members.append(member^)
+            samples_all.append(samples^)
+            features_all.append(features^)
+            classes_all.append(present^)
+
+        # Commit atomically.
+        self.n_features_in_ = n_features
+        self.n_classes_ = n_classes
+        self.classes_ = classes^
+        self.estimators_ = members^
+        self.estimators_samples_ = samples_all^
+        self.estimators_features_ = features_all^
+        self.estimators_classes_ = classes_all^
+        self.is_fitted = True
+
+    def _mean_proba[
+        feat_dtype: DType
+    ](self, X: Matrix[feat_dtype], caller: String) raises -> Matrix[
+        DType.float64
+    ]:
+        """Returns the member-averaged, class-aligned probabilities in Float64.
+        """
+        check_is_fitted("BaggingClassifier", self.is_fitted)
+        check_array(X)
+        if X.cols != self.n_features_in_:
+            raise DimensionMismatchError.error(
+                String(self.n_features_in_) + " features",
+                String(X.cols) + " features",
+                caller,
+            )
+        var n_rows = X.rows
+        var X_c = X.cast[Self.compute_dtype]()
+        var rows = List[Int](capacity=n_rows)
+        for i in range(n_rows):
+            rows.append(i)
+        var acc = Matrix[DType.float64](n_rows, self.n_classes_, 0.0)
+        for m in range(len(self.estimators_)):
+            var X_sub = gather_cols(X_c, self.estimators_features_[m])
+            var proba = self.estimators_[m].predict_proba[Self.compute_dtype](
+                X_sub
+            )
+            add_aligned_proba(acc, proba, self.estimators_classes_[m], rows)
+        var n_members = Float64(len(self.estimators_))
+        for i in range(len(acc.data)):
+            acc.data[i] = acc.data[i] / n_members
+        return acc^
+
+    def predict_proba[
+        feat_dtype: DType
+    ](self, X: Matrix[feat_dtype]) raises -> Matrix[feat_dtype]:
+        """Averages the members' class probabilities over all $K$ classes.
+
+        Args:
+            X: Feature matrix of shape $(N, D)$.
+
+        Returns:
+            Matrix[feat_dtype]: Probabilities of shape $(N, K)$ with columns in
+                `classes_` order; each row sums to 1.
+
+        Raises:
+            NotFittedError: If called before fit.
+            DimensionMismatchError: If X is empty or has the wrong column count.
+            InvalidParameterError: If X contains NaN/Inf.
+        """
+        var acc = self._mean_proba(X, "predict_proba")
+        return acc.cast[feat_dtype]()
+
+    def predict[
+        feat_dtype: DType
+    ](self, X: Matrix[feat_dtype]) raises -> List[Int]:
+        """Predicts the class with the highest averaged probability.
+
+        Ties go to the smallest label.
+
+        Args:
+            X: Feature matrix of shape $(N, D)$.
+
+        Returns:
+            List[Int]: Predicted labels taken from `classes_`.
+
+        Raises:
+            NotFittedError: If called before fit.
+            DimensionMismatchError: If X is empty or has the wrong column count.
+            InvalidParameterError: If X contains NaN/Inf.
+        """
+        var acc = self._mean_proba(X, "predict")
+        var preds = List[Int](capacity=acc.rows)
+        for r in range(acc.rows):
+            preds.append(self.classes_[argmax_row(acc, r)])
+        return preds^
 
 
 struct BaggingRegressor[
