@@ -1,7 +1,8 @@
 from std.math import exp2, isinf, isnan, log
 from ..core.matrix import Matrix
 from ..utils.random import PRNG
-from ..exceptions.errors import InvalidParameterError
+from ..exceptions.errors import DataConversionError, InvalidParameterError
+from ..io.serializer import BufferWriter, BufferReader
 
 # Euler-Mascheroni constant used by the harmonic-number approximation.
 comptime EULER_GAMMA: Float64 = 0.5772156649015329
@@ -387,9 +388,85 @@ struct IsolationTree(Copyable, Movable):
             depth += 1
         return Float64(depth) + average_path_length(self.n_node_samples[node])
 
+    def serialize(self, mut writer: BufferWriter):
+        """Writes the node count followed by every node's five fields."""
+        writer.write_int(self.n_nodes())
+        for i in range(self.n_nodes()):
+            writer.write_int(self.feature[i])
+            writer.write_float64(self.threshold[i])
+            writer.write_int(self.left[i])
+            writer.write_int(self.right[i])
+            writer.write_int(self.n_node_samples[i])
+
+    @staticmethod
+    def deserialize(
+        mut reader: BufferReader, n_features: Int, max_samples: Int
+    ) raises -> IsolationTree:
+        """Reads a tree and checks it is a well-formed tree over `n_features`.
+
+        Raises:
+            DataConversionError: If the buffer is truncated or the nodes break
+                a structural invariant (dangling or backward child ids, feature
+                out of range, non-finite threshold, sample counts outside
+                $[1, max\\_samples]$).
+        """
+        var n_nodes = read_length(reader, 40, "isolation tree nodes")
+        if n_nodes < 1:
+            raise DataConversionError.error(
+                "Corrupted IsolationForest buffer: tree has no nodes"
+            )
+        var tree = IsolationTree()
+        for i in range(n_nodes):
+            var f = reader.read_int()
+            var t = reader.read_float64()
+            var l = reader.read_int()
+            var r = reader.read_int()
+            var n = reader.read_int()
+            if n < 1 or n > max_samples:
+                raise DataConversionError.error(
+                    "Corrupted IsolationForest buffer: node "
+                    + String(i)
+                    + " holds "
+                    + String(n)
+                    + " samples"
+                )
+            if f == -1:
+                if l != -1 or r != -1:
+                    raise DataConversionError.error(
+                        "Corrupted IsolationForest buffer: leaf "
+                        + String(i)
+                        + " has children"
+                    )
+            else:
+                if f < 0 or f >= n_features:
+                    raise DataConversionError.error(
+                        "Corrupted IsolationForest buffer: node "
+                        + String(i)
+                        + " splits on feature "
+                        + String(f)
+                    )
+                if l <= i or l >= n_nodes or r <= i or r >= n_nodes or l == r:
+                    raise DataConversionError.error(
+                        "Corrupted IsolationForest buffer: node "
+                        + String(i)
+                        + " has invalid children"
+                    )
+                if isnan(t) or isinf(t):
+                    raise DataConversionError.error(
+                        "Corrupted IsolationForest buffer: node "
+                        + String(i)
+                        + " has a non-finite threshold"
+                    )
+            tree.feature.append(f)
+            tree.threshold.append(t)
+            tree.left.append(l)
+            tree.right.append(r)
+            tree.n_node_samples.append(n)
+        return tree^
+
 
 # =========================================================================
-# Forest scoring
+# Forest scoring & bounded deserialization helpers
 # =========================================================================
 
 
@@ -418,3 +495,35 @@ def forest_scores[
     for i in range(n_rows):
         scores.append(anomaly_score(sums[i] / n_trees, c_norm))
     return scores^
+
+
+def read_length(
+    mut reader: BufferReader, min_bytes_per_item: Int, what: String
+) raises -> Int:
+    """Reads a length prefix and checks the buffer can hold that many items.
+
+    Bounding by the remaining bytes keeps corrupted lengths from triggering
+    huge or negative allocations.
+
+    Raises:
+        DataConversionError: If the length is negative or exceeds the buffer.
+    """
+    var n = reader.read_int()
+    var remaining = len(reader.buffer) - reader.cursor
+    if n < 0 or n > remaining // min_bytes_per_item:
+        raise DataConversionError.error(
+            "Corrupted IsolationForest buffer: invalid "
+            + what
+            + " length "
+            + String(n)
+        )
+    return n
+
+
+def read_index_list(mut reader: BufferReader, what: String) raises -> List[Int]:
+    """Reads a length-prefixed Int list with a bounds-checked length."""
+    var n = read_length(reader, 8, what)
+    var out = List[Int](capacity=n)
+    for _ in range(n):
+        out.append(reader.read_int())
+    return out^
