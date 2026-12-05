@@ -587,6 +587,53 @@ def test_params_bootstrap_controls_duplicate_rows() raises:
     assert_true(any_dup)
 
 
+def test_params_random_state_determinism_and_refit() raises:
+    var X = _grid(40, 3)
+    var cfg = IF(
+        n_estimators=8,
+        max_samples=15,
+        max_features=0.67,
+        contamination=0.1,
+        random_state=42,
+    )
+    var a = cfg.copy()
+    var b = cfg.copy()
+    a.fit(X)
+    b.fit(X)
+    for t in range(8):
+        _assert_lists_equal(a.estimators_samples_[t], b.estimators_samples_[t])
+        _assert_lists_equal(
+            a.estimators_features_[t], b.estimators_features_[t]
+        )
+    var sa = a.score_samples(X)
+    _assert_scores_equal(sa, b.score_samples(X))
+    assert_equal(a.offset_, b.offset_)
+
+    # Refitting the same object reseeds: identical draws and scores again.
+    a.fit(X)
+    for t in range(8):
+        _assert_lists_equal(a.estimators_samples_[t], b.estimators_samples_[t])
+    _assert_scores_equal(a.score_samples(X), sa)
+
+    # A different seed draws different subsamples (15 of 40, 8 trees).
+    var c = IF(
+        n_estimators=8,
+        max_samples=15,
+        max_features=0.67,
+        contamination=0.1,
+        random_state=43,
+    )
+    c.fit(X)
+    var differs = False
+    for t in range(8):
+        var x1 = _sorted_copy(a.estimators_samples_[t])
+        var x2 = _sorted_copy(c.estimators_samples_[t])
+        for q in range(15):
+            if x1[q] != x2[q]:
+                differs = True
+    assert_true(differs)
+
+
 # ---------------------------------------------------------------------------
 # Errors
 # ---------------------------------------------------------------------------
