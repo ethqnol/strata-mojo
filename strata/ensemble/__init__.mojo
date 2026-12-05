@@ -2,3 +2,4 @@ from .forest import RandomForestRegressor, RandomForestClassifier
 from .hist_gradient_boosting_regressor import HistGradientBoostingRegressor
 from .hist_gradient_boosting_classifier import HistGradientBoostingClassifier
 from .bagging import BaggingClassifier, BaggingRegressor
+from .isolation_forest import IsolationForest
