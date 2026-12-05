@@ -1,4 +1,5 @@
-from std.math import exp2, log
+from std.math import exp2, isinf, isnan, log
+from ..exceptions.errors import InvalidParameterError
 
 # Euler-Mascheroni constant used by the harmonic-number approximation.
 comptime EULER_GAMMA: Float64 = 0.5772156649015329
@@ -72,3 +73,113 @@ def percentile(values: List[Float64], q: Float64) -> Float64:
     if t >= 0.5:
         return b - diff * (1.0 - t)
     return a + diff * t
+
+
+# =========================================================================
+# Hyperparameter handling
+# =========================================================================
+
+
+def validate_iforest_params(
+    n_estimators: Int,
+    max_samples: Int,
+    max_samples_ratio: Float64,
+    contamination: Float64,
+    max_features: Float64,
+) raises:
+    """Validates IsolationForest hyperparameters.
+
+    Raises:
+        InvalidParameterError: If any hyperparameter is out of range.
+    """
+    if n_estimators < 1:
+        raise InvalidParameterError.error(
+            "n_estimators",
+            "n_estimators must be >= 1, got " + String(n_estimators),
+        )
+    if max_samples < 0:
+        raise InvalidParameterError.error(
+            "max_samples",
+            "max_samples must be >= 0 (0 means auto), got "
+            + String(max_samples),
+        )
+    if (
+        isnan(max_samples_ratio)
+        or isinf(max_samples_ratio)
+        or max_samples_ratio < 0.0
+        or max_samples_ratio > 1.0
+    ):
+        raise InvalidParameterError.error(
+            "max_samples_ratio",
+            "max_samples_ratio must be a finite value in [0.0, 1.0] (0.0 means"
+            " unset), got "
+            + String(max_samples_ratio),
+        )
+    if max_samples > 0 and max_samples_ratio > 0.0:
+        raise InvalidParameterError.error(
+            "max_samples",
+            "set at most one of max_samples ("
+            + String(max_samples)
+            + ") and max_samples_ratio ("
+            + String(max_samples_ratio)
+            + ")",
+        )
+    if isnan(contamination) or contamination < 0.0 or contamination > 0.5:
+        raise InvalidParameterError.error(
+            "contamination",
+            "contamination must be 0.0 (auto) or in (0.0, 0.5], got "
+            + String(contamination),
+        )
+    if (
+        isnan(max_features)
+        or isinf(max_features)
+        or max_features <= 0.0
+        or max_features > 1.0
+    ):
+        raise InvalidParameterError.error(
+            "max_features",
+            "max_features must be a finite value in (0.0, 1.0], got "
+            + String(max_features),
+        )
+
+
+def resolve_max_samples(
+    n_samples: Int, max_samples: Int, max_samples_ratio: Float64
+) raises -> Int:
+    """Returns the number of rows each tree draws.
+
+    Auto (`max_samples == 0` and `max_samples_ratio == 0.0`) gives
+    `min(256, N)`; a positive count is clamped to `N`; a ratio gives
+    `Int(ratio * N)`.
+
+    Raises:
+        InvalidParameterError: If fewer than 2 rows would be drawn, since
+            $c(1) = 0$ cannot normalise path lengths.
+    """
+    var n_draw: Int
+    if max_samples > 0:
+        n_draw = max_samples if max_samples < n_samples else n_samples
+    elif max_samples_ratio > 0.0:
+        n_draw = Int(max_samples_ratio * Float64(n_samples))
+    else:
+        n_draw = 256 if n_samples > 256 else n_samples
+    if n_draw < 2:
+        raise InvalidParameterError.error(
+            "max_samples",
+            "IsolationForest needs at least 2 samples per tree, got "
+            + String(n_draw)
+            + " from "
+            + String(n_samples)
+            + " training rows",
+        )
+    return n_draw
+
+
+def resolve_n_features(n_features: Int, max_features: Float64) -> Int:
+    """Returns `max(1, Int(max_features * D))`, clamped to `D`."""
+    var n_feat = Int(max_features * Float64(n_features))
+    if n_feat < 1:
+        n_feat = 1
+    if n_feat > n_features:
+        n_feat = n_features
+    return n_feat
