@@ -207,8 +207,11 @@ struct IsolationForest[compute_dtype: DType = DType.float64](
             InvalidParameterError: If X contains NaN/Inf, a hyperparameter is
                 invalid, or fewer than 2 rows would be drawn per tree.
         """
-        check_array(X)
+        check_array(X, force_all_finite=False)
+        # Check finiteness after the cast: values beyond the compute dtype's
+        # range (e.g. 1e39 into float32) only become infinite there.
         var X_c = X.cast[Self.compute_dtype]()
+        check_array(X_c)
         validate_iforest_params(
             self.n_estimators,
             self.max_samples,
@@ -338,14 +341,16 @@ struct IsolationForest[compute_dtype: DType = DType.float64](
     ](self, X: Matrix[in_dtype], caller: String) raises -> List[Float64]:
         """Validates X against the fitted model and returns its scores."""
         check_is_fitted("IsolationForest", self.is_fitted)
-        check_array(X)
+        check_array(X, force_all_finite=False)
         if X.cols != self.n_features_in_:
             raise DimensionMismatchError.error(
                 String(self.n_features_in_) + " features",
                 String(X.cols) + " features",
                 caller,
             )
+        # Finiteness is checked after the cast, as in fit.
         var X_c = X.cast[Self.compute_dtype]()
+        check_array(X_c)
         return forest_scores(
             self._trees, self.estimators_features_, X_c, self.max_samples_
         )

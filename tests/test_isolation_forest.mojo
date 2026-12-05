@@ -606,5 +606,35 @@ def test_errors_non_finite_input() raises:
         _ = m.score_samples(Q32)
 
 
+def test_errors_values_overflowing_compute_dtype() raises:
+    # 1e39 is finite in float64 but becomes +inf when cast to float32, which
+    # would give infinite thresholds; it must be rejected like NaN/Inf input.
+    var X = _grid(10, 2)
+    X[3, 0] = 1e39
+    var m = IsolationForest[F32](n_estimators=5)
+    with assert_raises(contains="Input contains NaN or infinity"):
+        m.fit(X)
+    assert_false(m.is_fitted)
+    var fp = IsolationForest[F32](n_estimators=5)
+    with assert_raises(contains="InvalidParameterError"):
+        _ = fp.fit_predict(X)
+    assert_false(fp.is_fitted)
+
+    m.fit(_grid(10, 2))
+    var Q = _grid(3, 2)
+    Q[1, 1] = -1e39
+    with assert_raises(contains="InvalidParameterError"):
+        _ = m.score_samples(Q)
+    with assert_raises(contains="InvalidParameterError"):
+        _ = m.decision_function(Q)
+    with assert_raises(contains="Input contains NaN or infinity"):
+        _ = m.predict(Q)
+
+    # The same values are fine at float64 compute precision.
+    var m64 = IF(n_estimators=5)
+    m64.fit(X)
+    _ = m64.predict(Q)
+
+
 def main() raises:
     TestSuite.discover_tests[__functions_in_module()]().run()
