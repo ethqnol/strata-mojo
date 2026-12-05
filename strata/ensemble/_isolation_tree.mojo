@@ -1,8 +1,13 @@
 from std.math import exp2, isinf, isnan, log
+from ..core.matrix import Matrix
+from ..utils.random import PRNG
 from ..exceptions.errors import InvalidParameterError
 
 # Euler-Mascheroni constant used by the harmonic-number approximation.
 comptime EULER_GAMMA: Float64 = 0.5772156649015329
+
+# Threshold redraws before falling back to the node maximum.
+comptime MAX_THRESHOLD_DRAWS = 64
 
 
 # =========================================================================
@@ -183,3 +188,181 @@ def resolve_n_features(n_features: Int, max_features: Float64) -> Int:
     if n_feat > n_features:
         n_feat = n_features
     return n_feat
+
+
+# =========================================================================
+# Flat-array isolation tree
+# =========================================================================
+
+
+def _uniform01(mut rng: PRNG) -> Float64:
+    """Returns a uniform double in [0, 1) from the top 53 bits of a draw."""
+    return Float64(rng.next_u64() >> 11) * (1.0 / 9007199254740992.0)
+
+
+def _draw_threshold[
+    dtype: DType
+](lo: Scalar[dtype], hi: Scalar[dtype], mut rng: PRNG) -> Scalar[dtype]:
+    """Draws a split threshold `t` in `(lo, hi]` so both sides are non-empty.
+
+    `t` is uniform in $[lo, hi)$ and rounded to `dtype`; a draw that lands on
+    `lo` (left side empty) is redrawn, and after `MAX_THRESHOLD_DRAWS` failures
+    `hi` is used. Requires finite `lo < hi`.
+    """
+    var lo64 = Float64(lo)
+    var hi64 = Float64(hi)
+    for _ in range(MAX_THRESHOLD_DRAWS):
+        var u = _uniform01(rng)
+        var span = hi64 - lo64
+        var t64: Float64
+        if isinf(span):
+            t64 = (1.0 - u) * lo64 + u * hi64
+        else:
+            t64 = lo64 + u * span
+        var t = Scalar[dtype](t64)
+        if t > hi:
+            t = hi
+        if t > lo:
+            return t
+    return hi
+
+
+struct IsolationTree(Copyable, Movable):
+    """Flat-array isolation tree over a fixed feature subset.
+
+    Node `i` is a leaf when `feature[i] == -1` (then `left[i] == right[i] == -1`).
+    Internal nodes send `x[features[feature[i]]] < threshold[i]` left and the
+    rest right. `feature` indexes the tree's column subset, not `X`. Children
+    always have larger ids than their parent.
+    """
+
+    var feature: List[Int]
+    var threshold: List[Float64]
+    var left: List[Int]
+    var right: List[Int]
+    var n_node_samples: List[Int]
+
+    def __init__(out self):
+        self.feature = List[Int]()
+        self.threshold = List[Float64]()
+        self.left = List[Int]()
+        self.right = List[Int]()
+        self.n_node_samples = List[Int]()
+
+    def __init__(out self, *, copy: Self):
+        self.feature = copy.feature.copy()
+        self.threshold = copy.threshold.copy()
+        self.left = copy.left.copy()
+        self.right = copy.right.copy()
+        self.n_node_samples = copy.n_node_samples.copy()
+
+    def n_nodes(self) -> Int:
+        """Returns the number of nodes."""
+        return len(self.feature)
+
+    def _add_node(mut self, n_samples: Int) -> Int:
+        """Appends a leaf holding `n_samples` rows and returns its id."""
+        self.feature.append(-1)
+        self.threshold.append(0.0)
+        self.left.append(-1)
+        self.right.append(-1)
+        self.n_node_samples.append(n_samples)
+        return len(self.feature) - 1
+
+    @staticmethod
+    def build[
+        dtype: DType
+    ](
+        X: Matrix[dtype],
+        samples: List[Int],
+        features: List[Int],
+        max_depth: Int,
+        mut rng: PRNG,
+    ) -> IsolationTree:
+        """Grows a tree on rows `samples` of `X` using columns `features`.
+
+        A node becomes a leaf at `max_depth`, with at most one row, or when every
+        feature is constant on its rows. Otherwise a feature is chosen uniformly
+        among those that are non-constant on the node (by drawing features
+        without replacement until a non-constant one appears) and split at a
+        threshold from `_draw_threshold`. Requires non-empty `samples` and
+        `features` with in-range indices.
+        """
+        var tree = IsolationTree()
+        var idx = samples.copy()
+        var n_feat = len(features)
+        var order = List[Int](capacity=n_feat)
+        for f in range(n_feat):
+            order.append(f)
+
+        # Explicit DFS stack of (node id, start, end, depth) over `idx`.
+        var st_node = List[Int]()
+        var st_start = List[Int]()
+        var st_end = List[Int]()
+        var st_depth = List[Int]()
+        st_node.append(tree._add_node(len(idx)))
+        st_start.append(0)
+        st_end.append(len(idx))
+        st_depth.append(0)
+
+        while len(st_node) > 0:
+            var node = st_node.pop()
+            var start = st_start.pop()
+            var end = st_end.pop()
+            var depth = st_depth.pop()
+            if depth >= max_depth or end - start <= 1:
+                continue
+
+            var chosen = -1
+            var lo = Scalar[dtype](0)
+            var hi = Scalar[dtype](0)
+            var remaining = n_feat
+            while remaining > 0:
+                var k = rng.next_int(remaining)
+                var f = order[k]
+                order[k] = order[remaining - 1]
+                order[remaining - 1] = f
+                remaining -= 1
+                var col = features[f]
+                var mn = X.data[idx[start] * X.cols + col]
+                var mx = mn
+                for p in range(start + 1, end):
+                    var v = X.data[idx[p] * X.cols + col]
+                    if v < mn:
+                        mn = v
+                    if v > mx:
+                        mx = v
+                if mx > mn:
+                    chosen = f
+                    lo = mn
+                    hi = mx
+                    break
+            if chosen < 0:
+                continue
+
+            var t = _draw_threshold(lo, hi, rng)
+            var col = features[chosen]
+            # Partition idx[start:end] so rows with x < t come first.
+            var mid = start
+            for p in range(start, end):
+                if X.data[idx[p] * X.cols + col] < t:
+                    var tmp = idx[p]
+                    idx[p] = idx[mid]
+                    idx[mid] = tmp
+                    mid += 1
+
+            var left_id = tree._add_node(mid - start)
+            var right_id = tree._add_node(end - mid)
+            tree.feature[node] = chosen
+            tree.threshold[node] = Float64(t)
+            tree.left[node] = left_id
+            tree.right[node] = right_id
+            st_node.append(right_id)
+            st_start.append(mid)
+            st_end.append(end)
+            st_depth.append(depth + 1)
+            st_node.append(left_id)
+            st_start.append(start)
+            st_end.append(mid)
+            st_depth.append(depth + 1)
+        return tree^
