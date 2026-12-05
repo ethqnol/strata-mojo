@@ -10,6 +10,12 @@ from std.testing import (
 
 from strata import (
     Matrix,
+    OutlierDetector,
+)
+from strata.core.dataset import Dataset
+from strata.base.estimator import (
+    fit as fit_dataset,
+    predict as predict_dataset,
 )
 from strata.ensemble import IsolationForest
 from strata.ensemble._isolation_tree import (
@@ -635,7 +641,7 @@ def test_params_random_state_determinism_and_refit() raises:
 
 
 # ---------------------------------------------------------------------------
-# Dtypes
+# Dtypes and trait conformance
 # ---------------------------------------------------------------------------
 
 
@@ -691,6 +697,66 @@ def test_dtypes_float32_compute_matches_closed_form() raises:
     var s64 = m.score_samples(X)
     for i in range(6):
         _assert_close(s64[i], expected, atol=1e-6)
+
+
+def _run_detector[
+    O: OutlierDetector
+](mut o: O, X: Matrix[F64]) raises -> Tuple[List[Int], List[Int]]:
+    o.fit(X)
+    var p = o.predict(X)
+    var s = o.score_samples(X)
+    var d = o.decision_function(X)
+    for i in range(len(p)):
+        assert_equal(p[i], -1 if d[i] < 0.0 else 1)
+        assert_true(s[i] < 0.0)
+    return (p^, o.fit_predict(X))
+
+
+def test_trait_outlier_detector_generic_usage() raises:
+    var X = _blob_with_outlier()
+    var m = IF(n_estimators=20, contamination=0.05, random_state=9)
+    var res = _run_detector(m, X)
+    assert_equal(len(res[0]), 41)
+    # fit_predict refits with the same seed: identical labels.
+    _assert_lists_equal(res[1], res[0])
+    _assert_lists_equal(res[1], m.predict(X))
+    for i in range(41):
+        assert_true(res[0][i] == 1 or res[0][i] == -1)
+    assert_equal(res[0][OUTLIER_ROW], -1)
+
+
+def test_dataset_fit_predict_match_matrix_api() raises:
+    # The Dataset overloads fit/predict on the records and ignore targets.
+    var X = _blob_with_outlier()
+    var y = List[Scalar[F64]]()
+    for i in range(41):
+        y.append(Float64(i % 3))
+    var ds = Dataset[F64, F64](X.copy(), y^)
+    var a = IF(n_estimators=15, contamination=0.1, random_state=4)
+    var b = IF(n_estimators=15, contamination=0.1, random_state=4)
+    fit_dataset(a, ds)
+    b.fit(X)
+    assert_true(a.is_fitted)
+    assert_equal(a.n_features_in_, 2)
+    assert_equal(a.offset_, b.offset_)
+    _assert_scores_equal(a.score_samples(X), b.score_samples(X))
+    var p = predict_dataset(a, ds)
+    _assert_lists_equal(p, b.predict(X))
+    _assert_lists_equal(predict_dataset(b, ds), b.predict(X))
+    assert_equal(p[OUTLIER_ROW], -1)
+
+    # float32 records with integer targets go through the same path.
+    var X32 = X.cast[F32]()
+    var y32 = List[Scalar[DType.int32]]()
+    for _ in range(41):
+        y32.append(Int32(0))
+    var ds32 = Dataset[F32, DType.int32](X32.copy(), y32^)
+    var c = IF(n_estimators=15, contamination=0.1, random_state=4)
+    var d = IF(n_estimators=15, contamination=0.1, random_state=4)
+    fit_dataset(c, ds32)
+    d.fit(X32)
+    assert_equal(c.offset_, d.offset_)
+    _assert_lists_equal(predict_dataset(c, ds32), d.predict(X32))
 
 
 # ---------------------------------------------------------------------------
