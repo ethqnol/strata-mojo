@@ -135,6 +135,13 @@ def fit[
     model.fit[feat_dtype](dataset.records)
 
 
+def fit[
+    O: OutlierDetector, feat_dtype: DType, target_dtype: DType
+](mut model: O, dataset: Dataset[feat_dtype, target_dtype]) raises:
+    """Fits an OutlierDetector on dataset records, ignoring targets."""
+    model.fit[feat_dtype](dataset.records)
+
+
 def predict[
     R: Regressor, feat_dtype: DType, target_dtype: DType
 ](model: R, dataset: Dataset[feat_dtype, target_dtype]) raises -> List[
@@ -164,6 +171,13 @@ def predict[
     K: Clusterer, feat_dtype: DType, target_dtype: DType
 ](model: K, dataset: Dataset[feat_dtype, target_dtype]) raises -> List[Int]:
     """Predicts cluster assignments for a Dataset container."""
+    return model.predict[feat_dtype](dataset.records)
+
+
+def predict[
+    O: OutlierDetector, feat_dtype: DType, target_dtype: DType
+](model: O, dataset: Dataset[feat_dtype, target_dtype]) raises -> List[Int]:
+    """Predicts inlier (+1) / outlier (-1) labels for a Dataset container."""
     return model.predict[feat_dtype](dataset.records)
 
 
