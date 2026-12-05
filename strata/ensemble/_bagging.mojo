@@ -1,7 +1,7 @@
 from std.math import isnan, isinf, nan
 from ..core.matrix import Matrix
 from ..utils.random import PRNG
-from ..exceptions.errors import InvalidParameterError
+from ..exceptions.errors import InvalidParameterError, DimensionMismatchError
 
 
 def validate_bagging_params(
@@ -150,6 +150,68 @@ def in_bag_mask(n_samples: Int, samples: List[Int]) -> List[Bool]:
     for i in range(len(samples)):
         mask[samples[i]] = True
     return mask^
+
+
+def present_classes(
+    y_encoded: List[Int], samples: List[Int], n_classes: Int
+) -> List[Int]:
+    """Returns the ascending encoded classes that occur in `y_encoded[samples]`.
+    """
+    var seen = List[Bool](capacity=n_classes)
+    for _ in range(n_classes):
+        seen.append(False)
+    for i in range(len(samples)):
+        seen[y_encoded[samples[i]]] = True
+    var out = List[Int]()
+    for k in range(n_classes):
+        if seen[k]:
+            out.append(k)
+    return out^
+
+
+def add_aligned_proba[
+    dtype: DType
+](
+    mut acc: Matrix[DType.float64],
+    proba: Matrix[dtype],
+    present: List[Int],
+    target_rows: List[Int],
+) raises:
+    """Adds a member's probabilities into the full-width accumulator.
+
+    Column `j` of `proba` belongs to encoded class `present[j]`; row `r` of
+    `proba` is added to row `target_rows[r]` of `acc`. Classes the member never
+    saw receive nothing.
+
+    Raises:
+        DimensionMismatchError: If the member's output shape does not match.
+    """
+    if proba.cols != len(present) or proba.rows != len(target_rows):
+        raise DimensionMismatchError.error(
+            "member predict_proba of shape ("
+            + String(len(target_rows))
+            + ", "
+            + String(len(present))
+            + ")",
+            "(" + String(proba.rows) + ", " + String(proba.cols) + ")",
+            "bagging probability alignment",
+        )
+    for r in range(proba.rows):
+        var dst = target_rows[r]
+        for j in range(proba.cols):
+            acc[dst, present[j]] += Float64(proba[r, j])
+
+
+def argmax_row(M: Matrix[DType.float64], r: Int) -> Int:
+    """Returns the column of the largest entry in row `r`; ties pick the lowest.
+    """
+    var best = 0
+    var best_v = M[r, 0]
+    for c in range(1, M.cols):
+        if M[r, c] > best_v:
+            best_v = M[r, c]
+            best = c
+    return best
 
 
 def r2_from_lists(y_true: List[Float64], y_pred: List[Float64]) -> Float64:
