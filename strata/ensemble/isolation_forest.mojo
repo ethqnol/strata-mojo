@@ -1,3 +1,4 @@
+from std.math import isinf, isnan
 from ..core.matrix import Matrix
 from ..base.estimator import OutlierDetector
 from ..utils.validation import (
@@ -6,7 +7,14 @@ from ..utils.validation import (
     check_is_fitted,
 )
 from ..utils.random import PRNG
-from ..exceptions.errors import DimensionMismatchError
+from ..exceptions.errors import DataConversionError, DimensionMismatchError
+from ..io.serializer import (
+    BufferWriter,
+    BufferReader,
+    Serializable,
+    write_header,
+    check_header,
+)
 from ._bagging import draw_indices
 from ._isolation_tree import (
     IsolationTree,
@@ -16,11 +24,13 @@ from ._isolation_tree import (
     depth_limit,
     forest_scores,
     percentile,
+    read_length,
+    read_index_list,
 )
 
 
 struct IsolationForest[compute_dtype: DType = DType.float64](
-    Copyable, Movable, OutlierDetector
+    Copyable, Movable, OutlierDetector, Serializable
 ):
     """Isolation Forest unsupervised anomaly detector (Liu et al., 2008).
 
@@ -354,3 +364,152 @@ struct IsolationForest[compute_dtype: DType = DType.float64](
         return forest_scores(
             self._trees, self.estimators_features_, X_c, self.max_samples_
         )
+
+    def serialize(self, mut writer: BufferWriter):
+        """Serializes the parameters and fitted state into BufferWriter."""
+        write_header(writer, "IsolationForest")
+        writer.write_bool(self.is_fitted)
+        writer.write_int(self.n_estimators)
+        writer.write_int(self.max_samples)
+        writer.write_float64(self.max_samples_ratio)
+        writer.write_float64(self.contamination)
+        writer.write_float64(self.max_features)
+        writer.write_bool(self.bootstrap)
+        writer.write_int(self.random_state)
+        writer.write_int(self.n_features_in_)
+        writer.write_int(self.max_samples_)
+        writer.write_float64(self.offset_)
+
+        writer.write_int(len(self._trees))
+        for i in range(len(self._trees)):
+            writer.write_int_list(self.estimators_features_[i])
+            writer.write_int_list(self.estimators_samples_[i])
+            self._trees[i].serialize(writer)
+
+    @staticmethod
+    def deserialize(mut reader: BufferReader) raises -> Self:
+        """Deserializes IsolationForest from BufferReader.
+
+        Raises:
+            DataConversionError: If the header does not match, the buffer is
+                truncated, or the fitted state breaks a shape invariant.
+            InvalidParameterError: If a stored hyperparameter is invalid.
+        """
+        check_header(reader, "IsolationForest")
+        var is_fitted = reader.read_bool()
+        var n_estimators = reader.read_int()
+        var max_samples = reader.read_int()
+        var max_samples_ratio = reader.read_float64()
+        var contamination = reader.read_float64()
+        var max_features = reader.read_float64()
+        var bootstrap = reader.read_bool()
+        var random_state = reader.read_int()
+        var n_features_in_ = reader.read_int()
+        var max_samples_ = reader.read_int()
+        var offset_ = reader.read_float64()
+
+        var model = Self(
+            n_estimators=n_estimators,
+            max_samples=max_samples,
+            max_samples_ratio=max_samples_ratio,
+            contamination=contamination,
+            max_features=max_features,
+            bootstrap=bootstrap,
+            random_state=random_state,
+        )
+
+        # Smallest tree record: two empty lists, a node count and one node.
+        var n_trees = read_length(reader, 8 * 3 + 40, "tree count")
+        if not is_fitted:
+            if n_trees != 0:
+                raise DataConversionError.error(
+                    "Corrupted IsolationForest buffer: unfitted model stores "
+                    + String(n_trees)
+                    + " trees"
+                )
+            return model^
+
+        if n_trees != n_estimators:
+            raise DataConversionError.error(
+                "Corrupted IsolationForest buffer: expected "
+                + String(n_estimators)
+                + " trees, got "
+                + String(n_trees)
+            )
+        if n_features_in_ < 1 or max_samples_ < 2:
+            raise DataConversionError.error(
+                "Corrupted IsolationForest buffer: n_features_in_="
+                + String(n_features_in_)
+                + ", max_samples_="
+                + String(max_samples_)
+            )
+        if isnan(offset_) or isinf(offset_):
+            raise DataConversionError.error(
+                "Corrupted IsolationForest buffer: non-finite offset_"
+            )
+
+        var features_all = List[List[Int]](capacity=n_trees)
+        var samples_all = List[List[Int]](capacity=n_trees)
+        var trees = List[IsolationTree](capacity=n_trees)
+        for m in range(n_trees):
+            var features = read_index_list(reader, "estimators_features_")
+            var n_feat = len(features)
+            if n_feat < 1 or n_feat > n_features_in_:
+                raise DataConversionError.error(
+                    "Corrupted IsolationForest buffer: tree "
+                    + String(m)
+                    + " uses "
+                    + String(n_feat)
+                    + " features"
+                )
+            for j in range(n_feat):
+                var col = features[j]
+                if (
+                    col < 0
+                    or col >= n_features_in_
+                    or (j > 0 and col <= features[j - 1])
+                ):
+                    raise DataConversionError.error(
+                        "Corrupted IsolationForest buffer: tree "
+                        + String(m)
+                        + " has invalid feature index "
+                        + String(col)
+                    )
+            var samples = read_index_list(reader, "estimators_samples_")
+            if len(samples) != max_samples_:
+                raise DataConversionError.error(
+                    "Corrupted IsolationForest buffer: tree "
+                    + String(m)
+                    + " drew "
+                    + String(len(samples))
+                    + " samples, expected "
+                    + String(max_samples_)
+                )
+            for j in range(len(samples)):
+                if samples[j] < 0:
+                    raise DataConversionError.error(
+                        "Corrupted IsolationForest buffer: tree "
+                        + String(m)
+                        + " has negative sample index"
+                    )
+            var tree = IsolationTree.deserialize(reader, n_feat, max_samples_)
+            if tree.n_node_samples[0] != max_samples_:
+                raise DataConversionError.error(
+                    "Corrupted IsolationForest buffer: tree "
+                    + String(m)
+                    + " root holds "
+                    + String(tree.n_node_samples[0])
+                    + " samples"
+                )
+            features_all.append(features^)
+            samples_all.append(samples^)
+            trees.append(tree^)
+
+        model.is_fitted = True
+        model.n_features_in_ = n_features_in_
+        model.max_samples_ = max_samples_
+        model.offset_ = offset_
+        model.estimators_features_ = features_all^
+        model.estimators_samples_ = samples_all^
+        model._trees = trees^
+        return model^

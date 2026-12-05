@@ -11,6 +11,8 @@ from std.testing import (
 from strata import (
     Matrix,
     OutlierDetector,
+    dumps,
+    loads,
 )
 from strata.core.dataset import Dataset
 from strata.base.estimator import (
@@ -915,6 +917,86 @@ def test_state_failing_refit_preserves_fit() raises:
     for t in range(10):
         _assert_lists_equal(m.estimators_features_[t], feats_before[t])
     _assert_scores_equal(m.score_samples(X), s_before)
+
+
+# ---------------------------------------------------------------------------
+# Serialization
+# ---------------------------------------------------------------------------
+
+
+def test_serialize_fitted_round_trip() raises:
+    var X = _blob_with_outlier()
+    var m = IF(
+        n_estimators=9,
+        max_samples_ratio=0.6,
+        contamination=0.13,
+        max_features=0.5,
+        bootstrap=True,
+        random_state=21,
+    )
+    m.fit(X)
+    var r = loads[IF](dumps(m))
+
+    assert_true(r.is_fitted)
+    assert_equal(r.n_estimators, 9)
+    assert_equal(r.max_samples, 0)
+    assert_equal(r.max_samples_ratio, 0.6)
+    assert_equal(r.contamination, 0.13)
+    assert_equal(r.max_features, 0.5)
+    assert_true(r.bootstrap)
+    assert_equal(r.random_state, 21)
+    assert_equal(r.n_features_in_, 2)
+    assert_equal(r.max_samples_, m.max_samples_)
+    assert_equal(r.max_samples_, 24)
+    assert_equal(r.offset_, m.offset_)
+    for t in range(9):
+        _assert_lists_equal(
+            r.estimators_features_[t], m.estimators_features_[t]
+        )
+        _assert_lists_equal(r.estimators_samples_[t], m.estimators_samples_[t])
+
+    var Q = _grid(15, 2)
+    _assert_scores_equal(r.score_samples(X), m.score_samples(X))
+    _assert_scores_equal(r.score_samples(Q), m.score_samples(Q))
+    _assert_scores_equal(r.decision_function(Q), m.decision_function(Q))
+    _assert_lists_equal(r.predict(X), m.predict(X))
+
+    # A second dump of the restored model is byte-identical.
+    var b1 = dumps(m)
+    var b2 = dumps(r)
+    assert_equal(len(b1), len(b2))
+    for i in range(len(b1)):
+        assert_equal(b1[i], b2[i])
+
+
+def test_serialize_unfitted_round_trip_then_fit() raises:
+    var u = IF(
+        n_estimators=7,
+        max_samples=11,
+        contamination=0.2,
+        max_features=0.5,
+        bootstrap=True,
+        random_state=99,
+    )
+    var r = loads[IF](dumps(u))
+    assert_false(r.is_fitted)
+    assert_equal(r.n_estimators, 7)
+    assert_equal(r.max_samples, 11)
+    assert_equal(r.max_samples_ratio, 0.0)
+    assert_equal(r.contamination, 0.2)
+    assert_equal(r.max_features, 0.5)
+    assert_true(r.bootstrap)
+    assert_equal(r.random_state, 99)
+
+    var X = _grid(25, 4)
+    with assert_raises(contains="NotFittedError"):
+        _ = r.score_samples(X)
+
+    # The restored hyperparameters (seed included) reproduce the original fit.
+    u.fit(X)
+    r.fit(X)
+    _assert_scores_equal(r.score_samples(X), u.score_samples(X))
+    assert_equal(r.offset_, u.offset_)
 
 
 # ---------------------------------------------------------------------------
