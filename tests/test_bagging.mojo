@@ -17,6 +17,7 @@ from strata import (
     LinearRegression,
     StandardScaler,
     PipelineClassifier,
+    PipelineRegressor,
     cross_val_score,
 )
 from strata.base import (
@@ -25,11 +26,6 @@ from strata.base import (
     predict_proba as ds_predict_proba,
 )
 from strata.ensemble import BaggingClassifier, BaggingRegressor
-    PipelineRegressor,
-    cross_val_score,
-)
-from strata.base import fit as ds_fit, predict as ds_predict
-from strata.ensemble import BaggingRegressor
 
 comptime F64 = DType.float64
 comptime F32 = DType.float32
@@ -927,6 +923,8 @@ def test_classifier_failing_refit_preserves_fitted_state() raises:
     for i in range(6):
         for k in range(2):
             assert_equal(after[i, k], before[i, k])
+
+
 def test_regressor_determinism_and_template_isolation() raises:
     var rdata = _reg_data()
     var template = TreeR(max_depth=3, random_state=5)
