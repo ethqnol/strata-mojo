@@ -386,3 +386,35 @@ struct IsolationTree(Copyable, Movable):
                 node = self.right[node]
             depth += 1
         return Float64(depth) + average_path_length(self.n_node_samples[node])
+
+
+# =========================================================================
+# Forest scoring
+# =========================================================================
+
+
+def forest_scores[
+    dtype: DType
+](
+    trees: List[IsolationTree],
+    features: List[List[Int]],
+    X: Matrix[dtype],
+    max_samples: Int,
+) -> List[Float64]:
+    """Returns the anomaly score of every row of `X` averaged over `trees`.
+
+    Requires a non-empty forest and `max_samples >= 2`.
+    """
+    var n_rows = X.rows
+    var sums = List[Float64](capacity=n_rows)
+    for _ in range(n_rows):
+        sums.append(0.0)
+    for m in range(len(trees)):
+        for i in range(n_rows):
+            sums[i] += trees[m].path_length(X, i, features[m])
+    var n_trees = Float64(len(trees))
+    var c_norm = average_path_length(max_samples)
+    var scores = List[Float64](capacity=n_rows)
+    for i in range(n_rows):
+        scores.append(anomaly_score(sums[i] / n_trees, c_norm))
+    return scores^

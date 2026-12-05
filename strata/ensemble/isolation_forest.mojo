@@ -1,7 +1,19 @@
-from ..utils.validation import check_floating_dtype
+from ..core.matrix import Matrix
+from ..utils.validation import (
+    check_array,
+    check_floating_dtype,
+    check_is_fitted,
+)
+from ..utils.random import PRNG
+from ..exceptions.errors import DimensionMismatchError
+from ._bagging import draw_indices
 from ._isolation_tree import (
     IsolationTree,
     validate_iforest_params,
+    resolve_max_samples,
+    resolve_n_features,
+    depth_limit,
+    forest_scores,
 )
 
 
@@ -174,3 +186,97 @@ struct IsolationForest[compute_dtype: DType = DType.float64](Copyable, Movable):
             Self: Independent copy including every fitted tree.
         """
         return Self(copy=self)
+
+    def fit[in_dtype: DType](mut self, X: Matrix[in_dtype]) raises:
+        """Grows the isolation trees on X and sets `offset_`.
+
+        Every tree draws its rows and columns from its own PRNG seeded from
+        `random_state`, so refitting the same data is deterministic. On failure
+        the previously fitted state is left unchanged.
+
+        Args:
+            X: Training feature matrix of shape $(N, D)$; integer dtypes are
+                cast to `compute_dtype`.
+
+        Raises:
+            DimensionMismatchError: If X is empty.
+            InvalidParameterError: If X contains NaN/Inf, a hyperparameter is
+                invalid, or fewer than 2 rows would be drawn per tree.
+        """
+        check_array(X)
+        var X_c = X.cast[Self.compute_dtype]()
+        validate_iforest_params(
+            self.n_estimators,
+            self.max_samples,
+            self.max_samples_ratio,
+            self.contamination,
+            self.max_features,
+        )
+        var n_samples = X.rows
+        var n_features = X.cols
+        var n_draw = resolve_max_samples(
+            n_samples, self.max_samples, self.max_samples_ratio
+        )
+        var n_feat = resolve_n_features(n_features, self.max_features)
+        var max_depth = depth_limit(n_draw)
+
+        var master = PRNG(self.random_state)
+
+        var trees = List[IsolationTree](capacity=self.n_estimators)
+        var samples_all = List[List[Int]](capacity=self.n_estimators)
+        var features_all = List[List[Int]](capacity=self.n_estimators)
+        for _ in range(self.n_estimators):
+            var rng = PRNG(Int(master.next_u64() % UInt64(2147483647)))
+            var samples = draw_indices(n_samples, n_draw, self.bootstrap, rng)
+            var features = draw_indices(n_features, n_feat, False, rng)
+            trees.append(
+                IsolationTree.build(X_c, samples, features, max_depth, rng)
+            )
+            samples_all.append(samples^)
+            features_all.append(features^)
+
+        var offset = -0.5
+
+        # Commit atomically.
+        self.n_features_in_ = n_features
+        self.max_samples_ = n_draw
+        self.offset_ = offset
+        self.estimators_features_ = features_all^
+        self.estimators_samples_ = samples_all^
+        self._trees = trees^
+        self.is_fitted = True
+
+    def score_samples[
+        in_dtype: DType
+    ](self, X: Matrix[in_dtype]) raises -> List[Float64]:
+        """Returns the anomaly score of each sample; lower is more anomalous.
+
+        Args:
+            X: Feature matrix of shape $(N, D)$.
+
+        Returns:
+            List[Float64]: Scores $s(x) \\in [-1, 0)$ of length $N$.
+
+        Raises:
+            NotFittedError: If called before fit.
+            DimensionMismatchError: If X is empty or has the wrong column count.
+            InvalidParameterError: If X contains NaN/Inf.
+        """
+        return self._scores(X, "score_samples")
+
+    def _scores[
+        in_dtype: DType
+    ](self, X: Matrix[in_dtype], caller: String) raises -> List[Float64]:
+        """Validates X against the fitted model and returns its scores."""
+        check_is_fitted("IsolationForest", self.is_fitted)
+        check_array(X)
+        if X.cols != self.n_features_in_:
+            raise DimensionMismatchError.error(
+                String(self.n_features_in_) + " features",
+                String(X.cols) + " features",
+                caller,
+            )
+        var X_c = X.cast[Self.compute_dtype]()
+        return forest_scores(
+            self._trees, self.estimators_features_, X_c, self.max_samples_
+        )
