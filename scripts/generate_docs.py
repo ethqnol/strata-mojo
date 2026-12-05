@@ -118,11 +118,12 @@ MODULE_METADATA = {
     },
     "ensemble": {
         "title": "Ensemble Methods",
-        "description": "Random Forest Regressors/Classifiers with bootstrap aggregation, and Histogram-based Gradient Tree Boosting (HistGradientBoostingRegressor & HistGradientBoostingClassifier) with fast binning and regularized leaf steps.",
+        "description": "Random Forest Regressors/Classifiers with bootstrap aggregation, a BaggingRegressor meta-estimator over any base regressor, and Histogram-based Gradient Tree Boosting (HistGradientBoostingRegressor & HistGradientBoostingClassifier) with fast binning and regularized leaf steps.",
         "files": [
             "ensemble/forest.mojo",
             "ensemble/hist_gradient_boosting_regressor.mojo",
             "ensemble/hist_gradient_boosting_classifier.mojo",
+            "ensemble/bagging.mojo",
         ]
     },
     "naive_bayes": {
