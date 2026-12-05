@@ -273,7 +273,7 @@ def main() raises:
 - **`strata.naive_bayes`**: `GaussianNB` (adaptive variance smoothing), `MultinomialNB` (discrete counts with dense/sparse CSR acceleration), `BernoulliNB` (multivariate binary models with binarization), `ComplementNB` (imbalanced text classification), `CategoricalNB` (integer-coded categorical feature likelihoods with Laplace smoothing and `min_categories`).
 - **`strata.mixture`**: `GaussianMixture` (Expectation-Maximization density estimation and soft clustering with `full`, `tied`, `diag`, and `spherical` covariances, `predict_proba`, `score_samples`, `aic`/`bic`, `sample`), `GaussianSample`.
 - **`strata.tree`**: `DecisionTreeClassifier`, `DecisionTreeRegressor` (with Gini, Entropy, MSE, MAE criteria).
-- **`strata.ensemble`**: `RandomForestClassifier`, `RandomForestRegressor` (with OOB evaluation and soft voting), `BaggingClassifier`, `BaggingRegressor` (bootstrap aggregating meta-estimators over arbitrary base estimators), `HistGradientBoostingClassifier`, `HistGradientBoostingRegressor` (with UInt8 binning, histogram subtraction, and early stopping).
+- **`strata.ensemble`**: `RandomForestClassifier`, `RandomForestRegressor` (with OOB evaluation and soft voting), `BaggingClassifier`, `BaggingRegressor` (bootstrap aggregating meta-estimators over arbitrary base estimators), `IsolationForest` (unsupervised anomaly detection with contamination-based thresholds), `HistGradientBoostingClassifier`, `HistGradientBoostingRegressor` (with UInt8 binning, histogram subtraction, and early stopping).
 - **`strata.compose`**: `ColumnTransformer` (heterogeneous feature transformers applied to designated subsets of columns with configurable remainder routing).
 - **`strata.io`**: `BufferWriter`, `BufferReader`, `Serializable`, `dump`, `load`, `dumps`, `loads` (zero-copy, endian-safe binary model persistence).
 - **`strata.neighbors`**: `NearestNeighbors`, `KNeighborsClassifier`, `KNeighborsRegressor`, `KDTree`, and distance metrics (`euclidean`, `manhattan`, `chebyshev`, `minkowski`, `cosine`, `pairwise_distances`).
@@ -285,7 +285,7 @@ def main() raises:
   - Regression: `mean_squared_error`, `root_mean_squared_error`, `mean_absolute_error`, `r2_score`.
   - Classification: `accuracy_score`, `precision_score`, `recall_score`, `f1_score`, `confusion_matrix`, `roc_auc_score`, `log_loss`.
   - Clustering: `silhouette_score`.
-- **`strata.base`**: `Transformer`, `Regressor`, `Classifier`, `Clusterer`, and composable `Pipeline` structs.
+- **`strata.base`**: `Transformer`, `Regressor`, `Classifier`, `Clusterer`, `OutlierDetector`, and composable `Pipeline` structs.
 
 ---
 
