@@ -366,3 +366,23 @@ struct IsolationTree(Copyable, Movable):
             st_end.append(mid)
             st_depth.append(depth + 1)
         return tree^
+
+    def path_length[
+        dtype: DType
+    ](self, X: Matrix[dtype], row: Int, features: List[Int]) -> Float64:
+        """Returns the depth of the leaf reached by row `row` plus c(leaf size).
+
+        Thresholds are exact values of the build dtype, so comparing in
+        `Float64` routes every sample exactly as during the build.
+        """
+        var node = 0
+        var depth = 0
+        var base = row * X.cols
+        while self.feature[node] >= 0:
+            var x = Float64(X.data[base + features[self.feature[node]]])
+            if x < self.threshold[node]:
+                node = self.left[node]
+            else:
+                node = self.right[node]
+            depth += 1
+        return Float64(depth) + average_path_length(self.n_node_samples[node])
