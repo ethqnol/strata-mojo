@@ -11,6 +11,7 @@ from std.testing import (
 from strata import (
     Matrix,
     OutlierDetector,
+    RandomForestRegressor,
     dumps,
     loads,
 )
@@ -997,6 +998,125 @@ def test_serialize_unfitted_round_trip_then_fit() raises:
     r.fit(X)
     _assert_scores_equal(r.score_samples(X), u.score_samples(X))
     assert_equal(r.offset_, u.offset_)
+
+
+def test_serialize_truncated_buffers_raise() raises:
+    # Every strict prefix of a fitted model's bytes must be rejected.
+    var m = IF(n_estimators=2, contamination=0.1, random_state=1)
+    m.fit(_grid(8, 2))
+    var full = dumps(m)
+    assert_true(len(full) > 0)
+    for cut in range(len(full)):
+        var part = List[UInt8](capacity=cut)
+        for i in range(cut):
+            part.append(full[i])
+        with assert_raises():
+            _ = loads[IF](part)
+
+
+def test_serialize_corrupted_or_foreign_buffers_raise() raises:
+    var X = _grid(12, 3)
+    var m = IF(n_estimators=4, max_features=0.67, random_state=2)
+    m.fit(X)
+
+    # A feature index outside [0, n_features_in_) would read out of bounds.
+    var bad_feat = m.copy()
+    bad_feat.estimators_features_[1][0] = 3
+    with assert_raises():
+        _ = loads[IF](dumps(bad_feat))
+
+    # Each tree's subsample must hold max_samples_ rows.
+    var long_draw = m.copy()
+    long_draw.estimators_samples_[2].append(0)
+    with assert_raises():
+        _ = loads[IF](dumps(long_draw))
+
+    # A fitted model with max_samples_ < 2 would normalise by c(1) = 0.
+    var tiny = m.copy()
+    tiny.max_samples_ = 1
+    with assert_raises():
+        _ = loads[IF](dumps(tiny))
+
+    # Another model's bytes are rejected by the header, both ways round.
+    var y: List[Float64] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+    var rf = RandomForestRegressor(n_estimators=2, max_depth=2)
+    rf.fit(_grid(6, 3), y)
+    with assert_raises():
+        _ = loads[IF](dumps(rf))
+    with assert_raises():
+        _ = loads[RandomForestRegressor[F64]](dumps(m))
+
+
+def _assert_loads_rejects(m: IF) raises:
+    with assert_raises(contains="DataConversionError"):
+        _ = loads[IF](dumps(m))
+
+
+def test_serialize_corrupted_tree_nodes_raise() raises:
+    # Each case breaks exactly one tree-level invariant and leaves every other
+    # check satisfied, so it is caught only by the guard it targets.
+    var X = _grid(12, 3)
+    var m = IF(n_estimators=3, max_features=0.67, random_state=2)
+    m.fit(X)
+    var ok = loads[IF](dumps(m))
+    _assert_scores_equal(ok.score_samples(X), m.score_samples(X))
+
+    # Tree 0 uses 2 of 3 columns, so feature index 2 is in range for X but
+    # not for the tree's subset.
+    assert_equal(len(m.estimators_features_[0]), 2)
+    var tree = m._trees[0].copy()
+    var n_nodes = tree.n_nodes()
+    assert_true(tree.feature[0] >= 0)
+    # An internal node and a leaf below the root.
+    var inner = -1
+    var leaf = -1
+    for i in range(1, n_nodes):
+        if tree.feature[i] >= 0 and inner < 0:
+            inner = i
+        if tree.feature[i] < 0 and leaf < 0:
+            leaf = i
+    assert_true(inner > 0 and leaf > 0)
+
+    # Child ids must point strictly forward and inside the node list.
+    var self_ref = m.copy()
+    self_ref._trees[0].left[0] = 0
+    _assert_loads_rejects(self_ref)
+    var backward = m.copy()
+    backward._trees[0].right[inner] = 0
+    _assert_loads_rejects(backward)
+    var dangling = m.copy()
+    dangling._trees[0].left[0] = n_nodes
+    _assert_loads_rejects(dangling)
+
+    # Both children the same node.
+    var same = m.copy()
+    same._trees[0].right[0] = same._trees[0].left[0]
+    _assert_loads_rejects(same)
+
+    # Feature index at the subset size (still < n_features_in_).
+    var feat = m.copy()
+    feat._trees[0].feature[0] = 2
+    _assert_loads_rejects(feat)
+
+    # Node sample counts outside [1, max_samples_] below the root.
+    var empty_leaf = m.copy()
+    empty_leaf._trees[0].n_node_samples[leaf] = 0
+    _assert_loads_rejects(empty_leaf)
+    var big_node = m.copy()
+    big_node._trees[0].n_node_samples[inner] = m.max_samples_ + 1
+    _assert_loads_rejects(big_node)
+
+    # Root count in range but different from max_samples_.
+    var root = m.copy()
+    root._trees[0].n_node_samples[0] = m.max_samples_ - 1
+    _assert_loads_rejects(root)
+
+    # Non-finite thresholds would route every query the same way.
+    var bad_t: List[Float64] = [nan[F64](), inf[F64](), -inf[F64]()]
+    for k in range(3):
+        var thr = m.copy()
+        thr._trees[0].threshold[0] = bad_t[k]
+        _assert_loads_rejects(thr)
 
 
 # ---------------------------------------------------------------------------
