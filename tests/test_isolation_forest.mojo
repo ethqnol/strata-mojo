@@ -326,6 +326,94 @@ def test_path_length_three_points_middle_always_depth_two() raises:
             _assert_close(high, 2.0, atol=1e-9)
 
 
+def _assert_thresholds_inside_nodes(m: IF, X: Matrix[F64]) raises:
+    """Routes each tree's drawn rows through it and checks every node.
+
+    Each node's count must equal `n_node_samples`, and each internal node's
+    threshold must lie in (node_min, node_max] of its split column over the
+    rows that reach it, so both children are non-empty.
+    """
+    for t in range(len(m._trees)):
+        var tree = m._trees[t].copy()
+        var feats = m.estimators_features_[t].copy()
+        var n_nodes = tree.n_nodes()
+        var lo = List[Float64]()
+        var hi = List[Float64]()
+        var cnt = List[Int]()
+        for _ in range(n_nodes):
+            lo.append(inf[F64]())
+            hi.append(-inf[F64]())
+            cnt.append(0)
+        var smp = m.estimators_samples_[t].copy()
+        for q in range(len(smp)):
+            var node = 0
+            while True:
+                cnt[node] += 1
+                if tree.feature[node] < 0:
+                    break
+                var x = X[smp[q], feats[tree.feature[node]]]
+                lo[node] = min(lo[node], x)
+                hi[node] = max(hi[node], x)
+                if x < tree.threshold[node]:
+                    node = tree.left[node]
+                else:
+                    node = tree.right[node]
+        for node in range(n_nodes):
+            assert_equal(cnt[node], tree.n_node_samples[node])
+            if tree.feature[node] >= 0:
+                assert_true(lo[node] < tree.threshold[node])
+                assert_true(tree.threshold[node] <= hi[node])
+
+
+def test_split_threshold_is_uniform_over_node_range() raises:
+    # Points {0, 1, 5}, max_samples = 3: the root threshold t is uniform over
+    # the node range, so t in (0, 1] isolates 0 at depth 1 (probability 1/5)
+    # and t in (1, 5] isolates 5 at depth 1 (probability 4/5). A fixed rule
+    # (midpoint, min + eps, ...) gives 0 or 1, not 4/5. Over 4 seeds x 250
+    # trees the frequency has sigma sqrt(0.16 / 1000) ~ 0.0126, so +-0.065
+    # is about 5 sigma.
+    var X = Matrix[F64](3, 1, 0.0)
+    X[0, 0] = 0.0
+    X[1, 0] = 1.0
+    X[2, 0] = 5.0
+    var n_iso_0 = 0
+    var n_iso_5 = 0
+    var total = 0
+    for seed in range(4):
+        var m = IF(n_estimators=250, max_samples=3, random_state=seed + 100)
+        m.fit(X)
+        assert_equal(m.max_samples_, 3)
+        for t in range(250):
+            var feats = m.estimators_features_[t].copy()
+            # A singleton leaf adds c(1) = 0, so the path is the exact depth.
+            var h0 = m._trees[t].path_length(X, 0, feats)
+            var h5 = m._trees[t].path_length(X, 2, feats)
+            if h0 == 1.0:
+                n_iso_0 += 1
+            if h5 == 1.0:
+                n_iso_5 += 1
+            # Exactly one extreme is isolated at depth 1; the other is at 2.
+            assert_equal(h0 + h5, 3.0)
+            total += 1
+        _assert_thresholds_inside_nodes(m, X)
+    assert_equal(n_iso_0 + n_iso_5, total)
+    _assert_close(Float64(n_iso_5) / Float64(total), 0.8, atol=0.065)
+    _assert_close(Float64(n_iso_0) / Float64(total), 0.2, atol=0.065)
+
+    # The same node-range invariant on richer forests (bootstrap duplicates,
+    # feature subsets, ties, a far outlier).
+    var Xg = _grid(40, 3)
+    var mg = IF(
+        n_estimators=30, max_features=0.67, bootstrap=True, random_state=5
+    )
+    mg.fit(Xg)
+    _assert_thresholds_inside_nodes(mg, Xg)
+    var Xb = _blob_with_outlier()
+    var mb = IF(n_estimators=30, max_samples=20, random_state=6)
+    mb.fit(Xb)
+    _assert_thresholds_inside_nodes(mb, Xb)
+
+
 def test_path_length_out_of_range_follows_extreme_training_point() raises:
     # Thresholds lie in [node_min, node_max) and left is x < threshold, so a
     # 1D query below every training value follows the min point to its leaf at
