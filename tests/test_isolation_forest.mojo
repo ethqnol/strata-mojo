@@ -50,6 +50,18 @@ def _path_from_score(s: Float64, n: Int) -> Float64:
     return -log2(-s) * _c(n)
 
 
+def _percentile_linear(vals: List[Float64], q: Float64) -> Float64:
+    """numpy.percentile(vals, q) with the default linear interpolation."""
+    var s = vals.copy()
+    sort(s)
+    var n = len(s)
+    var pos = q / 100.0 * Float64(n - 1)
+    var lo = Int(pos)
+    var hi = lo + 1 if lo + 1 < n else n - 1
+    var t = pos - Float64(lo)
+    return s[lo] + (s[hi] - s[lo]) * t
+
+
 def _assert_close(a: Float64, b: Float64, atol: Float64) raises:
     """`assert_almost_equal` with rtol=0, so `atol` is the whole tolerance."""
     assert_almost_equal(a, b, atol=atol, rtol=0.0)
@@ -413,6 +425,58 @@ def test_scores_tree_sees_only_its_feature_subset() raises:
             if not used:
                 Q2[i, j] = -1e5 * Float64(j + 1) + Float64(i)
     _assert_scores_equal(m.score_samples(Q), m.score_samples(Q2))
+
+
+# ---------------------------------------------------------------------------
+# Contamination: percentile offset
+# ---------------------------------------------------------------------------
+
+
+def test_contamination_offset_is_linear_percentile_of_train_scores() raises:
+    # c = 0.13 puts the percentile at fractional rank 0.13 * 40 = 5.2 (true
+    # interpolation); c = 0.5 is the upper bound and lands on the median.
+    var X = _blob_with_outlier()
+    var cs: List[Float64] = [0.13, 0.5]
+    for k in range(2):
+        var m = IF(n_estimators=50, contamination=cs[k], random_state=13)
+        m.fit(X)
+        var s = m.score_samples(X)
+        var expected = _percentile_linear(s, 100.0 * cs[k])
+        _assert_close(m.offset_, expected, atol=1e-12)
+
+        var d = m.decision_function(X)
+        var p = m.predict(X)
+        var n_below = 0
+        var n_out = 0
+        for i in range(41):
+            assert_equal(d[i], s[i] - m.offset_)
+            assert_equal(p[i], -1 if d[i] < 0.0 else 1)
+            if s[i] < m.offset_:
+                n_below += 1
+            if p[i] == -1:
+                n_out += 1
+        assert_equal(n_out, n_below)
+        # The percentile sits at or above sorted rank floor(c * 40), so at
+        # most floor(c * 40) + 1 rows lie strictly below it.
+        var rank_lo = Int(cs[k] * 40.0)
+        assert_true(n_out >= 1 and n_out <= rank_lo + 1)
+        assert_equal(p[OUTLIER_ROW], -1)
+
+
+def test_contamination_ties_at_offset_are_inliers() raises:
+    # Constant data: every score equals the offset, so decision is 0 for all
+    # rows and nothing is flagged even with contamination = 0.25.
+    var X = Matrix[F64](8, 2, 4.0)
+    var m = IF(n_estimators=7, contamination=0.25)
+    m.fit(X)
+    _assert_close(m.offset_, -0.5, atol=1e-12)
+    var s = m.score_samples(X)
+    var d = m.decision_function(X)
+    var p = m.predict(X)
+    for i in range(8):
+        assert_equal(s[i], m.offset_)
+        assert_equal(d[i], 0.0)
+        assert_equal(p[i], 1)
 
 
 # ---------------------------------------------------------------------------

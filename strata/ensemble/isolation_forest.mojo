@@ -15,6 +15,7 @@ from ._isolation_tree import (
     resolve_n_features,
     depth_limit,
     forest_scores,
+    percentile,
 )
 
 
@@ -239,6 +240,9 @@ struct IsolationForest[compute_dtype: DType = DType.float64](
             features_all.append(features^)
 
         var offset = -0.5
+        if self.contamination > 0.0:
+            var train_scores = forest_scores(trees, features_all, X_c, n_draw)
+            offset = percentile(train_scores, 100.0 * self.contamination)
 
         # Commit atomically.
         self.n_features_in_ = n_features
