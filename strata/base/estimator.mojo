@@ -73,6 +73,40 @@ trait Clusterer(Estimator):
         ...
 
 
+trait OutlierDetector(Estimator):
+    """Interface for unsupervised outlier and anomaly detectors.
+
+    `predict` labels inliers `+1` and outliers `-1`. `score_samples` is higher
+    for more normal samples, and `decision_function` is negative for outliers.
+    """
+
+    def fit[in_dtype: DType](mut self, X: Matrix[in_dtype]) raises:
+        """Fits the detector on unlabeled training data `X`."""
+        ...
+
+    def predict[in_dtype: DType](self, X: Matrix[in_dtype]) raises -> List[Int]:
+        """Labels each sample as an inlier (+1) or an outlier (-1)."""
+        ...
+
+    def fit_predict[
+        in_dtype: DType
+    ](mut self, X: Matrix[in_dtype]) raises -> List[Int]:
+        """Fits on `X`, then labels each training sample as +1 or -1."""
+        ...
+
+    def score_samples[
+        in_dtype: DType
+    ](self, X: Matrix[in_dtype]) raises -> List[Float64]:
+        """Returns a normality score per sample; lower is more anomalous."""
+        ...
+
+    def decision_function[
+        in_dtype: DType
+    ](self, X: Matrix[in_dtype]) raises -> List[Float64]:
+        """Returns the thresholded score per sample; negative means outlier."""
+        ...
+
+
 def fit[
     R: Regressor, feat_dtype: DType, target_dtype: DType
 ](mut model: R, dataset: Dataset[feat_dtype, target_dtype]) raises:

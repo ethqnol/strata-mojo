@@ -4,6 +4,7 @@ from .estimator import (
     Regressor,
     Classifier,
     Clusterer,
+    OutlierDetector,
     fit,
     predict,
     predict_proba,
