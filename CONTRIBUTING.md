@@ -241,7 +241,7 @@ Current implementation status and release roadmap:
 
 ### Post-v0.3.0 Roadmap (v0.4.0+)
 - [ ] **Anomaly & Outlier Detection**:
-  - [ ] `IsolationForest` (tree-based anomaly scoring and outlier isolation).
+  - [x] `IsolationForest` (tree-based anomaly scoring and outlier isolation).
   - [ ] `LocalOutlierFactor` (density-based local reachability outlier detection).
   - [ ] `OneClassSVM` (kernel-based novelty and outlier detection reusing the SMO solver).
 - [ ] **Feature Selection & Model Inspection**:
