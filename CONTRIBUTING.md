@@ -64,7 +64,8 @@ pixi run test-sparse              # CSR/CSC matrices and sparse linear algebra
 pixi run test-pipelines           # Estimator and Transformer pipelines
 pixi run test-preprocessing       # Scalers, encoders, imputers
 pixi run test-tree                # Decision trees and splitters
-pixi run test-ensemble            # Random forests and HistGradientBoosting
+pixi run test-ensemble            # Random forests, bagging, and HistGradientBoosting
+pixi run test-bagging             # BaggingClassifier, BaggingRegressor, and OOB scores
 pixi run test-linear-regression   # Analytical linear regression solvers
 pixi run test-logistic-regression # Logistic regression
 pixi run test-metrics             # Classification, regression, and clustering metrics

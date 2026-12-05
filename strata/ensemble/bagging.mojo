@@ -8,7 +8,11 @@ from ..utils.validation import (
     check_is_fitted,
 )
 from ..utils.random import PRNG
-from ..exceptions.errors import DimensionMismatchError
+from ..exceptions.errors import (
+    DataConversionError,
+    DimensionMismatchError,
+    InvalidParameterError,
+)
 from ._bagging import (
     validate_bagging_params,
     resolve_draw_counts,
@@ -68,7 +72,7 @@ struct BaggingClassifier[
         estimators_classes_: Ascending encoded classes present in each member's
             sample; column $j$ of a member's probabilities belongs to entry $j$.
         oob_score_: Out-of-bag accuracy, or NaN when oob_score=False or no row
-            was left out of every member.
+            was left out of any member.
         oob_decision_function_: Out-of-bag class probabilities of shape
             $(N, K)$; rows never left out are NaN. Empty when oob_score=False.
         is_fitted: Boolean flag indicating if estimator has been fitted.
@@ -223,10 +227,23 @@ struct BaggingClassifier[
 
         Raises:
             DimensionMismatchError: If X is empty or len(y) != N.
-            InvalidParameterError: If X contains NaN/Inf, a hyperparameter is
-                invalid, or max_samples draws fewer than one row.
+            InvalidParameterError: If X or y contains NaN/Inf, y has fractional
+                floating-point labels, a hyperparameter is invalid, or
+                max_samples draws fewer than one row.
         """
         check_X_y(X, y)
+        var n_samples = X.rows
+        comptime if target_dtype.is_floating_point():
+            for i in range(n_samples):
+                var fval = Float64(y[i])
+                var ival = Int(fval)
+                if Float64(ival) != fval:
+                    raise InvalidParameterError.error(
+                        "y",
+                        "Class labels must be integer-valued, got fractional"
+                        " label "
+                        + String(fval),
+                    )
         validate_bagging_params(
             self.n_estimators,
             self.max_samples,
@@ -234,7 +251,6 @@ struct BaggingClassifier[
             self.bootstrap,
             self.oob_score,
         )
-        var n_samples = X.rows
         var n_features = X.cols
         var counts = resolve_draw_counts(
             n_samples, n_features, self.max_samples, self.max_features
@@ -398,10 +414,16 @@ struct BaggingClassifier[
                 `classes_` order; each row sums to 1.
 
         Raises:
+            DataConversionError: If `feat_dtype` is not a floating-point type.
             NotFittedError: If called before fit.
             DimensionMismatchError: If X is empty or has the wrong column count.
             InvalidParameterError: If X contains NaN/Inf.
         """
+        comptime if not feat_dtype.is_floating_point():
+            raise DataConversionError.error(
+                "predict_proba requires a floating-point Matrix input to store"
+                " probabilities; cast X to Float64 or Float32 first."
+            )
         var acc = self._mean_proba(X, "predict_proba")
         return acc.cast[feat_dtype]()
 

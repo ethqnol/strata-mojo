@@ -1,4 +1,4 @@
-from std.math import isnan, nan, inf
+from std.math import isnan, isinf, nan, inf
 from std.testing import (
     TestSuite,
     assert_equal,
@@ -10,10 +10,19 @@ from std.testing import (
 
 from strata import (
     Matrix,
+    Dataset,
     DecisionTreeClassifier,
     DecisionTreeRegressor,
     GaussianNB,
     LinearRegression,
+    StandardScaler,
+    PipelineClassifier,
+    cross_val_score,
+)
+from strata.base import (
+    fit as ds_fit,
+    predict as ds_predict,
+    predict_proba as ds_predict_proba,
 )
 from strata.ensemble import BaggingClassifier, BaggingRegressor
 
@@ -680,12 +689,59 @@ def test_classifier_float32_features_and_integer_labels() raises:
             assert_almost_equal(p[i, k], pb[i, k], atol=1e-6)
     _assert_lists_equal(clf.predict(X), base.predict(X))
 
-    # Same classifier with float32 compute precision.
+    # Same classifier with float32 compute precision and OOB enabled.
     var clf32 = BaggingClassifier[GaussianNB[F32], F32](
-        GaussianNB[F32](), n_estimators=2, bootstrap=False
+        GaussianNB[F32](),
+        n_estimators=8,
+        bootstrap=True,
+        oob_score=True,
+        random_state=19,
     )
     clf32.fit(X, y)
-    _assert_lists_equal(clf32.predict(X), base.predict(X))
+    _assert_lists_equal(clf32.classes_, [-3, 7])
+    assert_false(isnan(clf32.oob_score_))
+    assert_equal(clf32.oob_decision_function_.rows, 8)
+    assert_equal(clf32.oob_decision_function_.cols, 2)
+    for i in range(8):
+        var d0 = clf32.oob_decision_function_[i, 0]
+        var d1 = clf32.oob_decision_function_[i, 1]
+        if not isnan(d0):
+            assert_false(isinf(d0))
+            assert_false(isinf(d1))
+            assert_almost_equal(d0 + d1, Float32(1.0), atol=1e-5)
+
+    # Disabling oob_score and refitting clears prior OOB artifacts.
+    clf32.oob_score = False
+    clf32.fit(X, y)
+    assert_true(isnan(clf32.oob_score_))
+    assert_equal(clf32.oob_decision_function_.rows, 0)
+    assert_equal(clf32.oob_decision_function_.cols, 0)
+
+
+def test_classifier_int_matrix_and_floating_labels() raises:
+    var X_int = Matrix[DType.int32](8, 2, 0)
+    var y_flt: List[Float64] = [-1.0, -1.0, -1.0, -1.0, 5.0, 5.0, 5.0, 5.0]
+    for i in range(8):
+        X_int[i, 0] = Int32(i)
+        X_int[i, 1] = Int32(i % 2)
+
+    var clf = BaggingClassifier[TreeC](TreeC(), n_estimators=3, random_state=7)
+    clf.fit(X_int, y_flt)
+    _assert_lists_equal(clf.classes_, [-1, 5])
+    var preds = clf.predict(X_int)
+    assert_equal(len(preds), 8)
+    _assert_lists_equal(preds, [-1, -1, -1, -1, 5, 5, 5, 5])
+
+    # predict_proba rejects integer input matrices cleanly.
+    with assert_raises(contains="DataConversionError"):
+        _ = clf.predict_proba(X_int)
+
+    # Fractional floating-point labels raise InvalidParameterError and keep prior fit.
+    var y_frac: List[Float64] = [0.0, 0.5, 1.0, 1.0, 0.0, 0.0, 1.0, 1.0]
+    with assert_raises(contains="InvalidParameterError"):
+        clf.fit(X_int, y_frac)
+    assert_true(clf.is_fitted)
+    _assert_lists_equal(clf.classes_, [-1, 5])
 
 
 def test_regressor_float32_features_and_integer_targets() raises:
@@ -831,34 +887,39 @@ def test_regressor_failing_refit_preserves_fitted_state() raises:
 
 
 def test_classifier_invalid_hyperparameters_raise() raises:
-    var data = _rare_class_data()
-
     var bad_ratios: List[Float64] = [
         0.0,
         -0.5,
         1.5,
         nan[F64](),
         inf[F64](),
+        -inf[F64](),
     ]
     for r in range(len(bad_ratios)):
         with assert_raises(contains="InvalidParameterError"):
-            var b = BaggingClassifier[TreeC](TreeC(), max_samples=bad_ratios[r])
-            b.fit(data[0], data[1])
+            _ = BaggingClassifier[TreeC](TreeC(), max_samples=bad_ratios[r])
+        with assert_raises(contains="InvalidParameterError"):
+            _ = BaggingClassifier[TreeC](TreeC(), max_features=bad_ratios[r])
 
     var bad_counts: List[Int] = [0, -1]
     for r in range(len(bad_counts)):
         with assert_raises(contains="InvalidParameterError"):
-            var b = BaggingClassifier[TreeC](
-                TreeC(), n_estimators=bad_counts[r]
-            )
-            b.fit(data[0], data[1])
+            _ = BaggingClassifier[TreeC](TreeC(), n_estimators=bad_counts[r])
 
     # OOB needs bootstrap.
     with assert_raises(contains="InvalidParameterError"):
-        var b = BaggingClassifier[TreeC](
-            TreeC(), bootstrap=False, oob_score=True
-        )
-        b.fit(data[0], data[1])
+        _ = BaggingClassifier[TreeC](TreeC(), bootstrap=False, oob_score=True)
+
+    # Post-construction parameter mutation is caught in fit() without losing prior fit.
+    var data = _rare_class_data()
+    var clf = BaggingClassifier[TreeC](TreeC(), n_estimators=3, random_state=4)
+    clf.fit(data[0], data[1])
+    clf.n_estimators = 0
+    with assert_raises(contains="InvalidParameterError"):
+        clf.fit(data[0], data[1])
+    clf.n_estimators = 3
+    assert_true(clf.is_fitted)
+    assert_equal(len(clf.estimators_), 3)
 
 
 def test_regressor_invalid_hyperparameters_raise() raises:
@@ -908,10 +969,22 @@ def test_classifier_unfitted_dimension_and_input_errors() raises:
     with assert_raises(contains="NotFittedError"):
         _ = clf.predict_proba(data[0])
 
-    # X / y length mismatch at fit.
+    # X / y length mismatch, empty X, and NaN in y at fit.
     var y_short: List[Scalar[DType.int32]] = [0, 1]
     with assert_raises(contains="DimensionMismatchError"):
         clf.fit(data[0], y_short)
+
+    var X_empty = Matrix[F64](0, 4, 0.0)
+    var y_empty = List[Scalar[DType.int32]]()
+    with assert_raises(contains="DimensionMismatchError"):
+        clf.fit(X_empty, y_empty)
+
+    var y_nan = List[Float64](capacity=13)
+    for i in range(13):
+        y_nan.append(Float64(data[1][i]))
+    y_nan[4] = nan[F64]()
+    with assert_raises(contains="InvalidParameterError"):
+        clf.fit(data[0], y_nan)
 
     clf.fit(data[0], data[1])
     var X_wide = Matrix[F64](2, 5, 0.0)
@@ -919,10 +992,57 @@ def test_classifier_unfitted_dimension_and_input_errors() raises:
         _ = clf.predict(X_wide)
     with assert_raises(contains="DimensionMismatchError"):
         _ = clf.predict_proba(X_wide)
+    with assert_raises(contains="DimensionMismatchError"):
+        _ = clf.predict(X_empty)
+    with assert_raises(contains="DimensionMismatchError"):
+        _ = clf.predict_proba(X_empty)
     var X_nan = Matrix[F64](2, 4, 0.0)
     X_nan[1, 2] = nan[F64]()
     with assert_raises(contains="InvalidParameterError"):
         _ = clf.predict(X_nan)
+    with assert_raises(contains="InvalidParameterError"):
+        _ = clf.predict_proba(X_nan)
+
+
+def test_classifier_ecosystem_integration() raises:
+    # Linearly separable 2-class problem (12 samples, 2 features).
+    var X = Matrix[F64](12, 2, 0.0)
+    var y = List[Scalar[DType.int32]](capacity=12)
+    var y_int = List[Int](capacity=12)
+    for i in range(12):
+        var cls = 1 if i >= 6 else 0
+        X[i, 0] = Float64(i) + (10.0 if cls == 1 else 0.0)
+        X[i, 1] = Float64((i * 3) % 5)
+        y.append(Int32(cls))
+        y_int.append(cls)
+
+    var ds = Dataset[F64, DType.int32](X.copy(), y.copy())
+    # Exercises implicit E type parameter deduction matching the docstring example.
+    var bag = BaggingClassifier(
+        TreeC(max_depth=2, random_state=3), n_estimators=5
+    )
+    ds_fit(bag, ds)
+    _assert_lists_equal(ds_predict(bag, ds), y_int)
+    var ds_probs = ds_predict_proba(bag, ds)
+    assert_equal(ds_probs.rows, 12)
+    assert_equal(ds_probs.cols, 2)
+
+    var pipe = PipelineClassifier[StandardScaler[F64], BaggingClassifier[NB]](
+        StandardScaler[F64](),
+        BaggingClassifier[NB](NB(), n_estimators=4, random_state=3),
+    )
+    pipe.fit(X, y)
+    _assert_lists_equal(pipe.predict(X), y_int)
+
+    var scores = cross_val_score(
+        BaggingClassifier[NB](NB(), n_estimators=4, random_state=3),
+        X,
+        y,
+        cv=3,
+    )
+    assert_equal(len(scores), 3)
+    for k in range(3):
+        assert_almost_equal(scores[k], 1.0, atol=1e-12)
 
 
 def test_regressor_unfitted_dimension_and_input_errors() raises:
