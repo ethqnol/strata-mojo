@@ -1,4 +1,4 @@
-from std.math import isnan, isinf
+from std.math import isnan, isinf, nan
 from ..core.matrix import Matrix
 from ..utils.random import PRNG
 from ..exceptions.errors import InvalidParameterError
@@ -155,9 +155,13 @@ def in_bag_mask(n_samples: Int, samples: List[Int]) -> List[Bool]:
 def r2_from_lists(y_true: List[Float64], y_pred: List[Float64]) -> Float64:
     """Returns the coefficient of determination for equal-length lists.
 
-    A constant `y_true` yields 1.0 for a perfect fit and 0.0 otherwise.
+    Returns NaN when `len(y_true) < 2` or any input contains NaN. A constant
+    `y_true` with at least two samples yields 1.0 for a perfect fit and 0.0
+    otherwise.
     """
     var n = len(y_true)
+    if n < 2:
+        return nan[DType.float64]()
     var mean: Float64 = 0.0
     for i in range(n):
         mean += y_true[i]
@@ -169,6 +173,8 @@ def r2_from_lists(y_true: List[Float64], y_pred: List[Float64]) -> Float64:
         ss_res += res * res
         var tot = y_true[i] - mean
         ss_tot += tot * tot
+    if isnan(ss_res) or isnan(ss_tot):
+        return nan[DType.float64]()
     if ss_tot == 0.0:
         return 1.0 if ss_res == 0.0 else 0.0
     return 1.0 - ss_res / ss_tot

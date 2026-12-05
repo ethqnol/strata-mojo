@@ -59,8 +59,8 @@ struct BaggingRegressor[
         estimators_: Fitted member regressors.
         estimators_samples_: Row indices drawn for each member, in draw order.
         estimators_features_: Ascending column indices used by each member.
-        oob_score_: Out-of-bag $R^2$, or NaN when oob_score=False or no row was
-            left out of every member.
+        oob_score_: Out-of-bag $R^2$, or NaN when oob_score=False or fewer than
+            two rows were left out of at least one member.
         oob_prediction_: Out-of-bag predictions of length $N$; rows never left
             out are NaN. Empty when oob_score=False.
         is_fitted: Boolean flag indicating if estimator has been fitted.
@@ -287,7 +287,7 @@ struct BaggingRegressor[
                 oob_pred.append(p)
                 y_cov.append(Float64(y[i]))
                 p_cov.append(p)
-            if len(y_cov) > 0:
+            if len(y_cov) >= 2:
                 oob_score_val = r2_from_lists(y_cov, p_cov)
 
         # Commit atomically.

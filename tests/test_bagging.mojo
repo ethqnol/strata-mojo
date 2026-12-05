@@ -1,4 +1,4 @@
-from std.math import isnan, nan, inf
+from std.math import isnan, isinf, nan, inf
 from std.testing import (
     TestSuite,
     assert_equal,
@@ -10,14 +10,20 @@ from std.testing import (
 
 from strata import (
     Matrix,
+    Dataset,
     DecisionTreeRegressor,
     LinearRegression,
+    StandardScaler,
+    PipelineRegressor,
+    cross_val_score,
 )
+from strata.base import fit as ds_fit, predict as ds_predict
 from strata.ensemble import BaggingRegressor
 
 comptime F64 = DType.float64
 comptime F32 = DType.float32
 comptime TreeR = DecisionTreeRegressor[F64]
+comptime TreeR32 = DecisionTreeRegressor[F32]
 comptime LinReg = LinearRegression[F64]
 
 
@@ -312,6 +318,50 @@ def test_regressor_single_sample_single_feature_oob_uncovered() raises:
     assert_true(isnan(reg.oob_score_))
 
 
+def test_regressor_oob_constant_targets_and_single_covered_row() raises:
+    # Constant targets with at least 2 OOB-covered rows: perfect predictions
+    # must give oob_score_ == 1.0 (not 0.0).
+    var X = Matrix[F64](12, 2, 0.0)
+    var y_const = List[Float64](capacity=12)
+    for i in range(12):
+        X[i, 0] = Float64(i)
+        X[i, 1] = Float64((i * 3) % 5)
+        y_const.append(7.5)
+    var bag_const = BaggingRegressor[TreeR](
+        TreeR(), n_estimators=10, oob_score=True, random_state=5
+    )
+    bag_const.fit(X, y_const)
+    assert_almost_equal(bag_const.oob_score_, 1.0, atol=1e-12)
+
+    # Search for a seed with N=2, n_estimators=1 where one sample is drawn twice
+    # so exactly 1 row is OOB-covered (< 2 needed for R^2) -> oob_score_ is NaN.
+    var X2 = Matrix[F64](2, 1, 0.0)
+    X2[0, 0] = 1.0
+    X2[1, 0] = 2.0
+    var y2: List[Float64] = [10.0, 20.0]
+    var found_single_oob = False
+    for seed in range(20):
+        var b = BaggingRegressor[TreeR](
+            TreeR(), n_estimators=1, oob_score=True, random_state=seed
+        )
+        b.fit(X2, y2)
+        var s = b.estimators_samples_[0].copy()
+        if s[0] == s[1]:
+            found_single_oob = True
+            var oob_idx = 1 - s[0]
+            assert_true(isnan(b.oob_prediction_[s[0]]))
+            assert_false(isnan(b.oob_prediction_[oob_idx]))
+            assert_true(isnan(b.oob_score_))
+            break
+    assert_true(found_single_oob)
+
+    # Disabling oob_score and refitting clears prior OOB artifacts.
+    bag_const.oob_score = False
+    bag_const.fit(X, y_const)
+    assert_true(isnan(bag_const.oob_score_))
+    assert_equal(len(bag_const.oob_prediction_), 0)
+
+
 # ---------------------------------------------------------------------------
 # Dtypes
 # ---------------------------------------------------------------------------
@@ -333,6 +383,27 @@ def test_regressor_float32_features_and_integer_targets() raises:
     for i in range(8):
         # float32 output: ~1e-6 relative rounding on values up to 15.
         assert_almost_equal(pred[i], Float32(2 * i + 1), atol=1e-4)
+
+
+def test_regressor_float32_compute_dtype_with_oob() raises:
+    var X = Matrix[F32](16, 2, 0.0)
+    var y = List[Float32](capacity=16)
+    for i in range(16):
+        X[i, 0] = Float32(i)
+        X[i, 1] = Float32((i * 5) % 4)
+        y.append(Float32(1.5 * Float64(i) + 2.0 * Float64((i * 5) % 4)))
+
+    var bag = BaggingRegressor[TreeR32, F32](
+        TreeR32(max_depth=4), n_estimators=12, oob_score=True, random_state=7
+    )
+    bag.fit(X, y)
+    var preds: List[Float32] = bag.predict(X)
+    assert_equal(len(preds), 16)
+    for i in range(16):
+        assert_false(isnan(preds[i]))
+        assert_false(isinf(preds[i]))
+    assert_false(isnan(bag.oob_score_))
+    assert_equal(len(bag.oob_prediction_), 16)
 
 
 # ---------------------------------------------------------------------------
@@ -359,9 +430,57 @@ def test_regressor_copy_isolation_across_refit() raises:
         assert_equal(rafter[i], rbefore[i])
 
 
+def test_regressor_determinism_and_template_isolation() raises:
+    var rdata = _reg_data()
+    var template = TreeR(max_depth=3, random_state=5)
+    var b1 = BaggingRegressor(
+        template,
+        n_estimators=6,
+        max_samples=0.8,
+        max_features=0.67,
+        random_state=17,
+    )
+    var b2 = BaggingRegressor[TreeR](
+        TreeR(max_depth=3, random_state=5),
+        n_estimators=6,
+        max_samples=0.8,
+        max_features=0.67,
+        random_state=17,
+    )
+    var b3 = BaggingRegressor[TreeR](
+        TreeR(max_depth=3, random_state=5),
+        n_estimators=6,
+        max_samples=0.8,
+        max_features=0.67,
+        random_state=18,
+    )
+
+    # Mutating or fitting caller template after construction does not touch bag.
+    template.fit(rdata[0], rdata[1])
+    assert_false(b1.estimator.is_fitted)
+
+    b1.fit(rdata[0], rdata[1])
+    b2.fit(rdata[0], rdata[1])
+    b3.fit(rdata[0], rdata[1])
+    assert_false(b1.estimator.is_fitted)
+
+    var p1 = b1.predict(rdata[0])
+    var p2 = b2.predict(rdata[0])
+    for i in range(15):
+        assert_equal(p1[i], p2[i])
+
+    var any_diff = False
+    for m in range(6):
+        for k in range(len(b1.estimators_samples_[m])):
+            if b1.estimators_samples_[m][k] != b3.estimators_samples_[m][k]:
+                any_diff = True
+                break
+    assert_true(any_diff)
+
+
 def test_regressor_failing_refit_preserves_fitted_state() raises:
-    # Regressor: refit where n_draw = Int(0.5 * 1) = 0 must fail at fit time
-    # and leave the earlier fit (and its OOB results) untouched.
+    # Regressor: refit where n_draw = Int(0.5 * 1) = 0 or mutated bad param must
+    # fail at fit time and leave the earlier fit (and its OOB results) untouched.
     var rdata = _reg_data()
     var reg = BaggingRegressor[TreeR](
         TreeR(), n_estimators=4, max_samples=0.5, oob_score=True
@@ -373,6 +492,13 @@ def test_regressor_failing_refit_preserves_fitted_state() raises:
     var y1: List[Float64] = [3.0]
     with assert_raises(contains="InvalidParameterError"):
         reg.fit(X1, y1)
+
+    # Post-construction invalidation caught in fit() without corrupting state.
+    reg.n_estimators = 0
+    with assert_raises(contains="InvalidParameterError"):
+        reg.fit(rdata[0], rdata[1])
+    reg.n_estimators = 4
+
     assert_true(reg.is_fitted)
     assert_equal(reg.n_features_in_, 3)
     assert_equal(len(reg.oob_prediction_), 15)
@@ -388,32 +514,28 @@ def test_regressor_failing_refit_preserves_fitted_state() raises:
 
 
 def test_regressor_invalid_hyperparameters_raise() raises:
-    var rdata = _reg_data()
-
     var bad_ratios: List[Float64] = [
         0.0,
         -0.5,
         1.5,
         nan[F64](),
         inf[F64](),
+        -inf[F64](),
     ]
     for r in range(len(bad_ratios)):
         with assert_raises(contains="InvalidParameterError"):
-            var b = BaggingRegressor[TreeR](TreeR(), max_features=bad_ratios[r])
-            b.fit(rdata[0], rdata[1])
+            _ = BaggingRegressor[TreeR](TreeR(), max_features=bad_ratios[r])
+        with assert_raises(contains="InvalidParameterError"):
+            _ = BaggingRegressor[TreeR](TreeR(), max_samples=bad_ratios[r])
 
     var bad_counts: List[Int] = [0, -1]
     for r in range(len(bad_counts)):
         with assert_raises(contains="InvalidParameterError"):
-            var b = BaggingRegressor[TreeR](TreeR(), n_estimators=bad_counts[r])
-            b.fit(rdata[0], rdata[1])
+            _ = BaggingRegressor[TreeR](TreeR(), n_estimators=bad_counts[r])
 
     # OOB needs bootstrap.
     with assert_raises(contains="InvalidParameterError"):
-        var b = BaggingRegressor[TreeR](
-            TreeR(), bootstrap=False, oob_score=True
-        )
-        b.fit(rdata[0], rdata[1])
+        _ = BaggingRegressor[TreeR](TreeR(), bootstrap=False, oob_score=True)
 
     # n_draw = Int(0.19 * 5) = 0 < 1 is rejected at fit.
     var X5 = Matrix[F64](5, 1, 0.0)
@@ -431,16 +553,68 @@ def test_regressor_unfitted_dimension_and_input_errors() raises:
     with assert_raises(contains="BaggingRegressor"):
         _ = reg.predict(rdata[0])
 
-    # Non-finite X at fit.
+    # Non-finite X and y, empty X, and length mismatch at fit.
     var X_inf = rdata[0].copy()
     X_inf[4, 1] = inf[F64]()
     with assert_raises(contains="InvalidParameterError"):
         reg.fit(X_inf, rdata[1])
 
+    var y_nan = rdata[1].copy()
+    y_nan[3] = nan[F64]()
+    with assert_raises(contains="InvalidParameterError"):
+        reg.fit(rdata[0], y_nan)
+
+    var y_short: List[Float64] = [1.0, 2.0]
+    with assert_raises(contains="DimensionMismatchError"):
+        reg.fit(rdata[0], y_short)
+
+    var X_empty = Matrix[F64](0, 3, 0.0)
+    var y_empty = List[Float64]()
+    with assert_raises(contains="DimensionMismatchError"):
+        reg.fit(X_empty, y_empty)
+
     reg.fit(rdata[0], rdata[1])
     var X_wide = Matrix[F64](2, 5, 0.0)
     with assert_raises(contains="DimensionMismatchError"):
         _ = reg.predict(X_wide)
+
+    var X_pred_nan = rdata[0].copy()
+    X_pred_nan[0, 0] = nan[F64]()
+    with assert_raises(contains="InvalidParameterError"):
+        _ = reg.predict(X_pred_nan)
+
+    with assert_raises(contains="DimensionMismatchError"):
+        _ = reg.predict(X_empty)
+
+
+def test_regressor_ecosystem_integration() raises:
+    var data = _linear_data(20, 0.0)
+    var ds = Dataset[F64, F64](data[0].copy(), data[1].copy())
+    var bag = BaggingRegressor[LinReg](LinReg(), n_estimators=5, random_state=3)
+    ds_fit(bag, ds)
+    var ds_preds = ds_predict(bag, ds)
+    assert_equal(len(ds_preds), 20)
+    for i in range(20):
+        assert_almost_equal(ds_preds[i], data[1][i], atol=1e-8)
+
+    var pipe = PipelineRegressor[StandardScaler[F64], BaggingRegressor[LinReg]](
+        StandardScaler[F64](),
+        BaggingRegressor[LinReg](LinReg(), n_estimators=5, random_state=3),
+    )
+    pipe.fit(data[0], data[1])
+    var pipe_preds = pipe.predict(data[0])
+    for i in range(20):
+        assert_almost_equal(pipe_preds[i], data[1][i], atol=1e-8)
+
+    var scores = cross_val_score(
+        BaggingRegressor[LinReg](LinReg(), n_estimators=4, random_state=3),
+        data[0],
+        data[1],
+        cv=4,
+    )
+    assert_equal(len(scores), 4)
+    for k in range(4):
+        assert_almost_equal(scores[k], 1.0, atol=1e-6)
 
 
 def main() raises:
