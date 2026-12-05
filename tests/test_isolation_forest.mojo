@@ -760,6 +760,76 @@ def test_dataset_fit_predict_match_matrix_api() raises:
 
 
 # ---------------------------------------------------------------------------
+# Copy isolation and strong exception safety
+# ---------------------------------------------------------------------------
+
+
+def test_state_copy_isolation_across_refit() raises:
+    var X2 = _blob_with_outlier()
+    var X3 = _grid(30, 3)
+    var m = IF(n_estimators=12, contamination=0.1, random_state=7)
+    m.fit(X2)
+    var before = m.score_samples(X2)
+    var offset_before = m.offset_
+    var samples_before = m.estimators_samples_.copy()
+    var snap = m.copy()
+    var snap2 = IF(copy=m)
+
+    m.fit(X3)
+    assert_equal(m.n_features_in_, 3)
+    assert_equal(m.max_samples_, 30)
+
+    var snaps = [snap^, snap2^]
+    for k in range(2):
+        assert_true(snaps[k].is_fitted)
+        assert_equal(snaps[k].n_features_in_, 2)
+        assert_equal(snaps[k].max_samples_, 41)
+        assert_equal(snaps[k].offset_, offset_before)
+        for t in range(12):
+            _assert_lists_equal(
+                snaps[k].estimators_samples_[t], samples_before[t]
+            )
+        _assert_scores_equal(snaps[k].score_samples(X2), before)
+        with assert_raises(contains="DimensionMismatchError"):
+            _ = snaps[k].score_samples(X3)
+
+
+def test_state_failing_refit_preserves_fit() raises:
+    var X = _blob_with_outlier()
+    var m = IF(n_estimators=10, contamination=0.1, random_state=3)
+    m.fit(X)
+    var s_before = m.score_samples(X)
+    var offset_before = m.offset_
+    var feats_before = m.estimators_features_.copy()
+
+    # Non-finite data, a single row (c(1) = 0), wrong-width empty input and a
+    # parameter invalidated after construction must all fail cleanly.
+    var X_nan = _grid(10, 4)
+    X_nan[3, 1] = nan[F64]()
+    with assert_raises(contains="InvalidParameterError"):
+        m.fit(X_nan)
+    var X1 = Matrix[F64](1, 4, 1.0)
+    with assert_raises(contains="InvalidParameterError"):
+        m.fit(X1)
+    var X_empty = Matrix[F64](0, 4, 0.0)
+    with assert_raises(contains="DimensionMismatchError"):
+        m.fit(X_empty)
+    m.n_estimators = 0
+    with assert_raises(contains="InvalidParameterError"):
+        m.fit(_grid(10, 4))
+    m.n_estimators = 10
+
+    assert_true(m.is_fitted)
+    assert_equal(m.n_features_in_, 2)
+    assert_equal(m.max_samples_, 41)
+    assert_equal(m.offset_, offset_before)
+    assert_equal(len(m.estimators_features_), 10)
+    for t in range(10):
+        _assert_lists_equal(m.estimators_features_[t], feats_before[t])
+    _assert_scores_equal(m.score_samples(X), s_before)
+
+
+# ---------------------------------------------------------------------------
 # Errors
 # ---------------------------------------------------------------------------
 
