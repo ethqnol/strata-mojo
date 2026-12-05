@@ -635,6 +635,65 @@ def test_params_random_state_determinism_and_refit() raises:
 
 
 # ---------------------------------------------------------------------------
+# Dtypes
+# ---------------------------------------------------------------------------
+
+
+def test_dtypes_float32_and_integer_inputs_match_float64() raises:
+    # Integer and float32 inputs are cast to the float64 compute dtype, so a
+    # model fit on them matches one fit on the exactly-cast float64 matrix.
+    var Xi = Matrix[DType.int32](24, 2, 0)
+    var Xf = Matrix[F32](24, 2, 0.0)
+    for i in range(24):
+        Xi[i, 0] = Int32((i * 5) % 11 - 4)
+        Xi[i, 1] = Int32((i * i) % 7)
+        Xf[i, 0] = Float32(i) * 0.25 - 3.0
+        Xf[i, 1] = Float32((i * 3) % 8) * 0.5
+    Xi[9, 0] = 90
+    Xf[9, 1] = 40.0
+
+    var m_i = IF(n_estimators=20, contamination=0.1, random_state=1)
+    var m_i64 = IF(n_estimators=20, contamination=0.1, random_state=1)
+    m_i.fit(Xi)
+    m_i64.fit(Xi.cast[F64]())
+    _assert_scores_equal(
+        m_i.score_samples(Xi), m_i64.score_samples(Xi.cast[F64]())
+    )
+    assert_equal(m_i.offset_, m_i64.offset_)
+    _assert_lists_equal(m_i.predict(Xi), m_i64.predict(Xi.cast[F64]()))
+    assert_equal(m_i.predict(Xi)[9], -1)
+
+    var m_f = IF(n_estimators=20, contamination=0.1, random_state=1)
+    var m_f64 = IF(n_estimators=20, contamination=0.1, random_state=1)
+    m_f.fit(Xf)
+    m_f64.fit(Xf.cast[F64]())
+    _assert_scores_equal(
+        m_f.score_samples(Xf), m_f64.score_samples(Xf.cast[F64]())
+    )
+    _assert_scores_equal(
+        m_f.decision_function(Xf), m_f64.decision_function(Xf.cast[F64]())
+    )
+    assert_equal(m_f.predict(Xf)[9], -1)
+
+
+def test_dtypes_float32_compute_matches_closed_form() raises:
+    # float32 compute precision on the two-group tree: same 1 + c(3) paths;
+    # c(n) and the power are float32, so ~1e-7 relative error is expected.
+    var X = _two_groups()
+    var m = IsolationForest[F32](n_estimators=9, contamination=0.2)
+    m.fit(X.cast[F32]())
+    var expected = _score_from_path(1.0 + _c(3), 6)
+    var s = m.score_samples(X.cast[F32]())
+    for i in range(6):
+        _assert_close(s[i], expected, atol=1e-6)
+    _assert_close(m.offset_, expected, atol=1e-6)
+    # Float64 queries against a float32-compute model.
+    var s64 = m.score_samples(X)
+    for i in range(6):
+        _assert_close(s64[i], expected, atol=1e-6)
+
+
+# ---------------------------------------------------------------------------
 # Errors
 # ---------------------------------------------------------------------------
 
