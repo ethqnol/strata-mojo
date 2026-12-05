@@ -79,6 +79,20 @@ def _assert_scores_equal(a: List[Float64], b: List[Float64]) raises:
         assert_equal(a[i], b[i])
 
 
+def _sorted_copy(xs: List[Int]) -> List[Int]:
+    var s = xs.copy()
+    sort(s)
+    return s^
+
+
+def _has_duplicate(xs: List[Int]) -> Bool:
+    var s = _sorted_copy(xs)
+    for k in range(1, len(s)):
+        if s[k] == s[k - 1]:
+            return True
+    return False
+
+
 # ---------------------------------------------------------------------------
 # Datasets
 # ---------------------------------------------------------------------------
@@ -477,6 +491,100 @@ def test_contamination_ties_at_offset_are_inliers() raises:
         assert_equal(s[i], m.offset_)
         assert_equal(d[i], 0.0)
         assert_equal(p[i], 1)
+
+
+# ---------------------------------------------------------------------------
+# Hyperparameter resolution and draw bookkeeping
+# ---------------------------------------------------------------------------
+
+
+def test_params_max_samples_resolution() raises:
+    var X300 = _grid(300, 2)
+    var X50 = _grid(50, 2)
+
+    # auto -> min(256, N)
+    var auto300 = IF(n_estimators=2)
+    auto300.fit(X300)
+    assert_equal(auto300.max_samples_, 256)
+    var auto50 = IF(n_estimators=2)
+    auto50.fit(X50)
+    assert_equal(auto50.max_samples_, 50)
+
+    # count > N clamps to N; count <= N is taken as is.
+    var big = IF(n_estimators=2, max_samples=1000)
+    big.fit(X50)
+    assert_equal(big.max_samples_, 50)
+    var seven = IF(n_estimators=2, max_samples=7)
+    seven.fit(X50)
+    assert_equal(seven.max_samples_, 7)
+
+    # ratio -> int(ratio * N): 0.39 * 50 = 19.5 truncates to 19; 1.0 -> N.
+    var r39 = IF(n_estimators=2, max_samples_ratio=0.39)
+    r39.fit(X50)
+    assert_equal(r39.max_samples_, 19)
+    var r1 = IF(n_estimators=2, max_samples_ratio=1.0)
+    r1.fit(X50)
+    assert_equal(r1.max_samples_, 50)
+
+    var ms = [auto300^, auto50^, big^, seven^, r39^, r1^]
+    var ns: List[Int] = [300, 50, 50, 50, 50, 50]
+    for k in range(len(ms)):
+        assert_equal(len(ms[k].estimators_samples_), 2)
+        for t in range(2):
+            var smp = ms[k].estimators_samples_[t].copy()
+            assert_equal(len(smp), ms[k].max_samples_)
+            assert_false(_has_duplicate(smp))
+            for q in range(len(smp)):
+                assert_true(smp[q] >= 0 and smp[q] < ns[k])
+
+
+def test_params_max_features_subsets() raises:
+    # D=5: ratio r gives max(1, int(5 r)) distinct features stored ascending.
+    var X = _grid(12, 5)
+    var ratios: List[Float64] = [1.0, 0.99, 0.5, 0.1]
+    var sizes: List[Int] = [5, 4, 2, 1]
+    for k in range(4):
+        var m = IF(n_estimators=15, max_features=ratios[k], random_state=k)
+        m.fit(X)
+        assert_equal(len(m.estimators_features_), 15)
+        for t in range(15):
+            var f = m.estimators_features_[t].copy()
+            assert_equal(len(f), sizes[k])
+            for q in range(len(f)):
+                assert_true(f[q] >= 0 and f[q] < 5)
+                if q > 0:
+                    assert_true(f[q] > f[q - 1])
+            if sizes[k] == 5:
+                _assert_lists_equal(f, [0, 1, 2, 3, 4])
+
+
+def test_params_bootstrap_controls_duplicate_rows() raises:
+    # max_samples = N = 20. Without replacement each tree holds a permutation
+    # of all rows; with replacement P(no duplicate in a tree) = 20!/20^20
+    # ~ 2e-8, so 10 duplicate-free trees mean no replacement happened.
+    var X = _grid(20, 2)
+    var all_rows = List[Int]()
+    for i in range(20):
+        all_rows.append(i)
+
+    var plain = IF(n_estimators=10, max_samples=20, bootstrap=False)
+    plain.fit(X)
+    for t in range(10):
+        _assert_lists_equal(
+            _sorted_copy(plain.estimators_samples_[t]), all_rows
+        )
+
+    var boot = IF(n_estimators=10, max_samples=20, bootstrap=True)
+    boot.fit(X)
+    var any_dup = False
+    for t in range(10):
+        var smp = boot.estimators_samples_[t].copy()
+        assert_equal(len(smp), 20)
+        for q in range(20):
+            assert_true(smp[q] >= 0 and smp[q] < 20)
+        if _has_duplicate(smp):
+            any_dup = True
+    assert_true(any_dup)
 
 
 # ---------------------------------------------------------------------------
