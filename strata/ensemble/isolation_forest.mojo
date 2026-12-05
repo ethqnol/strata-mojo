@@ -1,4 +1,5 @@
 from ..core.matrix import Matrix
+from ..base.estimator import OutlierDetector
 from ..utils.validation import (
     check_array,
     check_floating_dtype,
@@ -17,7 +18,9 @@ from ._isolation_tree import (
 )
 
 
-struct IsolationForest[compute_dtype: DType = DType.float64](Copyable, Movable):
+struct IsolationForest[compute_dtype: DType = DType.float64](
+    Copyable, Movable, OutlierDetector
+):
     """Isolation Forest unsupervised anomaly detector (Liu et al., 2008).
 
     Each tree is grown on a random subsample of $\\psi$ rows by splitting a
@@ -263,6 +266,68 @@ struct IsolationForest[compute_dtype: DType = DType.float64](Copyable, Movable):
             InvalidParameterError: If X contains NaN/Inf.
         """
         return self._scores(X, "score_samples")
+
+    def decision_function[
+        in_dtype: DType
+    ](self, X: Matrix[in_dtype]) raises -> List[Float64]:
+        """Returns `score_samples(X) - offset_`; negative values are outliers.
+
+        Args:
+            X: Feature matrix of shape $(N, D)$.
+
+        Returns:
+            List[Float64]: Shifted scores of length $N$.
+
+        Raises:
+            NotFittedError: If called before fit.
+            DimensionMismatchError: If X is empty or has the wrong column count.
+            InvalidParameterError: If X contains NaN/Inf.
+        """
+        var scores = self._scores(X, "decision_function")
+        for i in range(len(scores)):
+            scores[i] = scores[i] - self.offset_
+        return scores^
+
+    def predict[in_dtype: DType](self, X: Matrix[in_dtype]) raises -> List[Int]:
+        """Labels each sample as an inlier (+1) or an outlier (-1).
+
+        A sample is an outlier when its `decision_function` value is negative.
+
+        Args:
+            X: Feature matrix of shape $(N, D)$.
+
+        Returns:
+            List[Int]: Labels in $\\{-1, +1\\}$ of length $N$.
+
+        Raises:
+            NotFittedError: If called before fit.
+            DimensionMismatchError: If X is empty or has the wrong column count.
+            InvalidParameterError: If X contains NaN/Inf.
+        """
+        var scores = self._scores(X, "predict")
+        var labels = List[Int](capacity=len(scores))
+        for i in range(len(scores)):
+            labels.append(-1 if scores[i] - self.offset_ < 0.0 else 1)
+        return labels^
+
+    def fit_predict[
+        in_dtype: DType
+    ](mut self, X: Matrix[in_dtype]) raises -> List[Int]:
+        """Fits on X, then labels each training sample as +1 or -1.
+
+        Args:
+            X: Training feature matrix of shape $(N, D)$.
+
+        Returns:
+            List[Int]: Labels in $\\{-1, +1\\}$ of length $N$.
+
+        Raises:
+            DimensionMismatchError: If X is empty.
+            InvalidParameterError: If X contains NaN/Inf, a hyperparameter is
+                invalid, or fewer than 2 rows would be drawn per tree.
+        """
+        self.fit(X)
+        return self.predict(X)
 
     def _scores[
         in_dtype: DType

@@ -19,6 +19,7 @@ from strata.ensemble._isolation_tree import (
 )
 
 comptime F64 = DType.float64
+comptime F32 = DType.float32
 comptime IF = IsolationForest[F64]
 
 comptime EULER_GAMMA = 0.5772156649015329
@@ -52,6 +53,12 @@ def _path_from_score(s: Float64, n: Int) -> Float64:
 def _assert_close(a: Float64, b: Float64, atol: Float64) raises:
     """`assert_almost_equal` with rtol=0, so `atol` is the whole tolerance."""
     assert_almost_equal(a, b, atol=atol, rtol=0.0)
+
+
+def _assert_lists_equal(a: List[Int], b: List[Int]) raises:
+    assert_equal(len(a), len(b))
+    for i in range(len(a)):
+        assert_equal(a[i], b[i])
 
 
 def _assert_scores_equal(a: List[Float64], b: List[Float64]) raises:
@@ -316,6 +323,61 @@ def test_path_length_out_of_range_follows_extreme_training_point() raises:
 # ---------------------------------------------------------------------------
 
 
+def test_scores_rank_obvious_outlier_lowest() raises:
+    var X = _blob_with_outlier()
+    var m = IF(random_state=0)
+    m.fit(X)
+    assert_true(m.is_fitted)
+    assert_equal(m.n_features_in_, 2)
+    assert_equal(m.max_samples_, 41)
+    assert_equal(len(m.estimators_samples_), 100)
+    assert_equal(len(m.estimators_features_), 100)
+
+    var s = m.score_samples(X)
+    assert_equal(len(s), 41)
+    var inlier_mean = 0.0
+    for i in range(41):
+        # -2^(-h/c) with 0 < h < inf lies strictly inside (-1, 0).
+        assert_true(s[i] > -1.0 and s[i] < 0.0)
+        if i != OUTLIER_ROW:
+            assert_true(s[i] > s[OUTLIER_ROW])
+            inlier_mean += s[i]
+    inlier_mean /= 40.0
+    assert_true(inlier_mean > s[OUTLIER_ROW])
+
+    # Unseen points: far away scores below a point in the blob's centre.
+    var Q = Matrix[F64](2, 2, 0.0)
+    Q[0, 0] = 2.0
+    Q[0, 1] = 1.0
+    Q[1, 0] = -40.0
+    Q[1, 1] = 30.0
+    var sq = m.score_samples(Q)
+    assert_true(sq[1] < sq[0])
+    assert_true(sq[0] > -1.0 and sq[0] < 0.0)
+    assert_true(sq[1] > -1.0 and sq[1] < 0.0)
+
+    var pred = m.predict(X)
+    assert_equal(pred[OUTLIER_ROW], -1)
+    _assert_lists_equal(m.predict(Q), [1 if sq[0] >= -0.5 else -1, -1])
+
+
+def test_scores_auto_offset_and_decision_function() raises:
+    # contamination "auto": offset_ = -0.5, decision = score + 0.5 exactly,
+    # predict = -1 iff decision < 0.
+    var X = _blob_with_outlier()
+    var m = IF(n_estimators=30, random_state=8)
+    m.fit(X)
+    assert_equal(m.offset_, -0.5)
+    var s = m.score_samples(X)
+    var d = m.decision_function(X)
+    var p = m.predict(X)
+    assert_equal(len(d), 41)
+    assert_equal(len(p), 41)
+    for i in range(41):
+        assert_equal(d[i], s[i] + 0.5)
+        assert_equal(p[i], -1 if d[i] < 0.0 else 1)
+
+
 def test_scores_shift_and_scale_invariant() raises:
     # Uniform thresholds in [min, max) commute with x -> a x + b (a > 0), so
     # identical draws give identical trees and scores even at a 1e6 offset.
@@ -425,6 +487,59 @@ def test_errors_too_few_samples_per_tree() raises:
     var ok = IF(n_estimators=3)
     ok.fit(X2)
     assert_equal(ok.max_samples_, 2)
+
+
+def test_errors_unfitted_estimator() raises:
+    var X = _grid(5, 2)
+    var m = IF()
+    with assert_raises(contains="NotFittedError: This IsolationForest"):
+        _ = m.predict(X)
+    with assert_raises(contains="NotFittedError: This IsolationForest"):
+        _ = m.score_samples(X)
+    with assert_raises(contains="NotFittedError: This IsolationForest"):
+        _ = m.decision_function(X)
+
+
+def test_errors_dimension_mismatch_and_empty_input() raises:
+    var m = IF(n_estimators=5)
+    m.fit(_grid(10, 3))
+    var X_wide = _grid(4, 4)
+    var X_narrow = _grid(4, 2)
+    var X_empty = Matrix[F64](0, 3, 0.0)
+    var bad = [X_wide^, X_narrow^, X_empty^]
+    for k in range(3):
+        with assert_raises(contains="DimensionMismatchError"):
+            _ = m.predict(bad[k])
+        with assert_raises(contains="DimensionMismatchError"):
+            _ = m.score_samples(bad[k])
+        with assert_raises(contains="DimensionMismatchError"):
+            _ = m.decision_function(bad[k])
+
+
+def test_errors_non_finite_input() raises:
+    var vals: List[Float64] = [nan[F64](), inf[F64](), -inf[F64]()]
+    var m = IF(n_estimators=5)
+    for k in range(3):
+        var X = _grid(10, 2)
+        X[4, 1] = vals[k]
+        with assert_raises(contains="InvalidParameterError"):
+            m.fit(X)
+    assert_false(m.is_fitted)
+
+    m.fit(_grid(10, 2))
+    for k in range(3):
+        var Q = _grid(3, 2)
+        Q[2, 0] = vals[k]
+        with assert_raises(contains="InvalidParameterError"):
+            _ = m.predict(Q)
+        with assert_raises(contains="InvalidParameterError"):
+            _ = m.score_samples(Q)
+        with assert_raises(contains="InvalidParameterError"):
+            _ = m.decision_function(Q)
+    var Q32 = Matrix[F32](2, 2, 1.0)
+    Q32[1, 1] = nan[F32]()
+    with assert_raises(contains="InvalidParameterError"):
+        _ = m.score_samples(Q32)
 
 
 def main() raises:
