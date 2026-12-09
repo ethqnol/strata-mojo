@@ -442,3 +442,297 @@ def _extract_dbscan_labels(
         if reachability[s] > eps and not (core_distances[s] <= eps):
             labels[s] = -1
     return labels^
+
+
+# ---------------------------------------------------------------------------
+# Xi extraction
+# ---------------------------------------------------------------------------
+
+
+@fieldwise_init
+struct _SteepDownArea(Copyable, Movable):
+    """A steep downward area of the reachability plot.
+
+    `start`/`end` are inclusive plot positions; `mib` is the maximum
+    reachability seen between the end of the area and the current position.
+    """
+
+    var start: Int
+    var end: Int
+    var mib: Float64
+
+
+def _extend_region(
+    steep_point: List[Bool],
+    xward_point: List[Bool],
+    start: Int,
+    min_samples: Int,
+) -> Int:
+    """Return the end of the steep area beginning at `start`.
+
+    The area grows over steep points and may cross at most `min_samples`
+    consecutive points that are neither steep nor moving the other way; it
+    stops at the first point moving the other way.
+    """
+    var n = len(steep_point)
+    var non_xward_points = 0
+    var index = start
+    var end = start
+    while index < n:
+        if steep_point[index]:
+            non_xward_points = 0
+            end = index
+        elif not xward_point[index]:
+            non_xward_points += 1
+            if non_xward_points > min_samples:
+                break
+        else:
+            return end
+        index += 1
+    return end
+
+
+def _update_filter_sdas(
+    sdas: List[_SteepDownArea],
+    mib: Float64,
+    xi_complement: Float64,
+    reachability_plot: List[Float64],
+) -> List[_SteepDownArea]:
+    """Drop steep down areas whose start is too low for `mib`; update the rest.
+
+    An area survives while
+    $\\text{mib} \\le r(\\text{start}) (1 - \\xi)$; survivors take
+    $\\max(\\text{mib}_D, \\text{mib})$. An infinite `mib` clears every area.
+    """
+    var res = List[_SteepDownArea]()
+    if isinf(mib):
+        return res^
+    for i in range(len(sdas)):
+        if mib <= reachability_plot[sdas[i].start] * xi_complement:
+            var sda = sdas[i].copy()
+            sda.mib = max(sda.mib, mib)
+            res.append(sda^)
+    return res^
+
+
+def _correct_predecessor(
+    reachability_plot: List[Float64],
+    predecessor_plot: List[Int],
+    ordering: List[Int],
+    s: Int,
+    e: Int,
+) -> Tuple[Int, Int]:
+    """Shrink cluster `[s, e]` from the right until its end is attached.
+
+    The end is accepted once it is lower than the start, or once its
+    predecessor lies inside the cluster. Returns `(-1, -1)` when no valid
+    cluster remains.
+    """
+    var end = e
+    while s < end:
+        if reachability_plot[s] > reachability_plot[end]:
+            return (s, end)
+        var p_e = predecessor_plot[end]
+        for i in range(s, end):
+            if p_e == ordering[i]:
+                return (s, end)
+        end -= 1
+    return (-1, -1)
+
+
+def _xi_cluster(
+    reachability_plot_in: List[Float64],
+    predecessor_plot: List[Int],
+    ordering: List[Int],
+    xi: Float64,
+    min_samples: Int,
+    min_cluster_size: Int,
+    predecessor_correction: Bool,
+) -> List[List[Int]]:
+    """Find xi-steep clusters as inclusive `[start, end]` ordering positions.
+
+    Inputs are already in cluster order. Within one steep upward area the
+    clusters are emitted smallest first, so the list is a post-order walk of
+    the cluster hierarchy.
+    """
+    var n = len(reachability_plot_in)
+    # A trailing inf closes clusters that run to the end of the plot.
+    var plot = reachability_plot_in.copy()
+    plot.append(inf[DType.float64]())
+
+    var xi_complement = 1.0 - xi
+    var steep_down_bound = 1.0 / xi_complement
+    var steep_upward = List[Bool](capacity=n)
+    var steep_downward = List[Bool](capacity=n)
+    var downward = List[Bool](capacity=n)
+    var upward = List[Bool](capacity=n)
+    for i in range(n):
+        # IEEE division: inf/inf is NaN (every comparison False), x/0 is inf.
+        var ratio = plot[i] / plot[i + 1]
+        steep_upward.append(ratio <= xi_complement)
+        steep_downward.append(ratio >= steep_down_bound)
+        downward.append(ratio > 1.0)
+        upward.append(ratio < 1.0)
+
+    var sdas = List[_SteepDownArea]()
+    var clusters = List[List[Int]]()
+    var index = 0
+    var mib: Float64 = 0.0
+
+    for steep_index in range(n):
+        if not (steep_upward[steep_index] or steep_downward[steep_index]):
+            continue
+        # Skip points already absorbed into a discovered steep area.
+        if steep_index < index:
+            continue
+        var seg_max = plot[index]
+        for k in range(index + 1, steep_index + 1):
+            seg_max = max(seg_max, plot[k])
+        mib = max(mib, seg_max)
+
+        if steep_downward[steep_index]:
+            sdas = _update_filter_sdas(sdas, mib, xi_complement, plot)
+            var d_end = _extend_region(
+                steep_downward, upward, steep_index, min_samples
+            )
+            sdas.append(_SteepDownArea(steep_index, d_end, 0.0))
+            index = d_end + 1
+            mib = plot[index]
+        else:
+            sdas = _update_filter_sdas(sdas, mib, xi_complement, plot)
+            var u_start = steep_index
+            var u_end = _extend_region(
+                steep_upward, downward, u_start, min_samples
+            )
+            index = u_end + 1
+            mib = plot[index]
+
+            var u_clusters = List[List[Int]]()
+            for di in range(len(sdas)):
+                var c_start = sdas[di].start
+                var c_end = u_end
+                var d_max = plot[sdas[di].start]
+                var after_end = plot[c_end + 1]
+                if after_end * xi_complement < sdas[di].mib:
+                    continue
+                if d_max * xi_complement >= after_end:
+                    # Move the start right to the first point roughly level
+                    # with the cluster's right edge.
+                    while (
+                        plot[c_start + 1] > after_end and c_start < sdas[di].end
+                    ):
+                        c_start += 1
+                elif after_end * xi_complement >= d_max:
+                    # Move the end left to the first point roughly level with
+                    # the cluster's left edge.
+                    while c_end > u_start and plot[c_end - 1] > d_max:
+                        c_end -= 1
+
+                if predecessor_correction:
+                    var corrected = _correct_predecessor(
+                        plot, predecessor_plot, ordering, c_start, c_end
+                    )
+                    c_start = corrected[0]
+                    c_end = corrected[1]
+                    if c_start < 0:
+                        continue
+
+                if c_end - c_start + 1 < min_cluster_size:
+                    continue
+                if c_start > sdas[di].end:
+                    continue
+                if c_end < u_start:
+                    continue
+                u_clusters.append([c_start, c_end])
+
+            var k = len(u_clusters) - 1
+            while k >= 0:
+                clusters.append(u_clusters[k].copy())
+                k -= 1
+
+    return clusters^
+
+
+def _extract_xi_labels(
+    ordering: List[Int], clusters: List[List[Int]]
+) -> List[Int]:
+    """Label samples from xi clusters, earliest (smallest) clusters first.
+
+    A cluster is labeled only if none of its positions is already taken,
+    so each sample ends up in the smallest leaf cluster that contains it.
+    """
+    var n = len(ordering)
+    var by_position = List[Int](capacity=n)
+    for _ in range(n):
+        by_position.append(-1)
+    var label = 0
+    for c in range(len(clusters)):
+        var start = clusters[c][0]
+        var end = clusters[c][1]
+        var free = True
+        for i in range(start, end + 1):
+            if by_position[i] != -1:
+                free = False
+                break
+        if free:
+            for i in range(start, end + 1):
+                by_position[i] = label
+            label += 1
+    var labels = List[Int](capacity=n)
+    for _ in range(n):
+        labels.append(-1)
+    for i in range(n):
+        labels[ordering[i]] = by_position[i]
+    return labels^
+
+
+def _cluster_optics_xi(
+    reachability: List[Float64],
+    predecessor: List[Int],
+    ordering: List[Int],
+    min_samples: Int,
+    min_cluster_size: Int,
+    xi: Float64,
+    predecessor_correction: Bool,
+) -> Tuple[List[Int], List[List[Int]]]:
+    """Run xi extraction on per-sample arrays; inputs must be validated.
+
+    `min_cluster_size` must already be resolved (no `-1`).
+    """
+    var n = len(ordering)
+    var reach_plot = List[Float64](capacity=n)
+    var pred_plot = List[Int](capacity=n)
+    for i in range(n):
+        reach_plot.append(reachability[ordering[i]])
+        pred_plot.append(predecessor[ordering[i]])
+    var clusters = _xi_cluster(
+        reach_plot,
+        pred_plot,
+        ordering,
+        xi,
+        min_samples,
+        min_cluster_size,
+        predecessor_correction,
+    )
+    var labels = _extract_xi_labels(ordering, clusters)
+    return (labels^, clusters^)
+
+
+def _count_clusters(labels: List[Int]) -> Int:
+    """Return the number of distinct non-negative labels."""
+    var max_label = -1
+    for i in range(len(labels)):
+        if labels[i] > max_label:
+            max_label = labels[i]
+    if max_label < 0:
+        return 0
+    var seen = List[Bool](capacity=max_label + 1)
+    for _ in range(max_label + 1):
+        seen.append(False)
+    var count = 0
+    for i in range(len(labels)):
+        var lab = labels[i]
+        if lab >= 0 and not seen[lab]:
+            seen[lab] = True
+            count += 1
+    return count
