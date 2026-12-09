@@ -1,6 +1,6 @@
 from std.ffi import external_call, c_int, c_char, c_double, c_float
 from std.math import sqrt
-from std.sys.info import simd_width_of
+from ._simd import _simd_width_of
 from .matrix import Matrix
 from ..exceptions.errors import DimensionMismatchError, InvalidParameterError
 
@@ -217,7 +217,7 @@ def gemm[
         )
         return C^
     else:
-        comptime simd_width = simd_width_of[dtype]()
+        comptime simd_width = _simd_width_of[dtype]()
         var C = Matrix[dtype].zeros(M, N)
         var a_ptr = A.data.unsafe_ptr()
         var b_ptr = B.data.unsafe_ptr()
@@ -499,7 +499,7 @@ def dense_dot_vec[
             "dense_dot_vec",
         )
 
-    comptime simd_width = simd_width_of[dtype]()
+    comptime simd_width = _simd_width_of[dtype]()
     var a_ptr = A.data.unsafe_ptr()
     var x_ptr = x.unsafe_ptr()
     var n_rows = A.rows
