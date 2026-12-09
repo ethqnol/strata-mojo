@@ -736,3 +736,151 @@ def _count_clusters(labels: List[Int]) -> Int:
             seen[lab] = True
             count += 1
     return count
+
+
+# ---------------------------------------------------------------------------
+# Out-of-sample assignment
+# ---------------------------------------------------------------------------
+
+
+def _exact_match(labels: List[Int], d: Float64, same_row: Bool, o: Int) -> Bool:
+    """Return True if clustered fitted sample `o` coincides with the query."""
+    return labels[o] >= 0 and (d == 0.0 or same_row)
+
+
+def _predict_dbscan[
+    dtype: DType
+](
+    X_query: Matrix[dtype],
+    fit_X: Matrix[dtype],
+    labels: List[Int],
+    core_distances: List[Float64],
+    eps: Float64,
+    metric: String,
+    p: Float64,
+) raises -> List[Int]:
+    """Give each query the label of its nearest `eps`-core sample within eps.
+
+    A query that coincides with a clustered fitted sample (distance exactly
+    0, or identical coordinates) takes that sample's label, smallest index
+    first. Otherwise candidates are fitted samples with `core <= eps` and a
+    cluster label; ties go to the smallest fitted index and no candidate
+    within eps means noise.
+    """
+    var code = _metric_code(metric)
+    var n_fit = len(labels)
+    var preds = List[Int](capacity=X_query.rows)
+    for q in range(X_query.rows):
+        var exact = -1
+        var best = -1
+        var best_d = inf[DType.float64]()
+        for o in range(n_fit):
+            if labels[o] < 0:
+                continue
+            var d = _pair_distance[dtype](X_query, q, fit_X, o, code, p)
+            if _exact_match(
+                labels, d, _rows_equal[dtype](X_query, q, fit_X, o), o
+            ):
+                exact = o
+                break
+            if core_distances[o] <= eps and (best < 0 or d < best_d):
+                best = o
+                best_d = d
+        if exact >= 0:
+            preds.append(labels[exact])
+        elif best >= 0 and best_d <= eps:
+            preds.append(labels[best])
+        else:
+            preds.append(-1)
+    return preds^
+
+
+def _xi_cluster_thresholds(
+    labels: List[Int],
+    reachability: List[Float64],
+    ordering: List[Int],
+    n_labels: Int,
+) -> List[Float64]:
+    """Return each cluster's largest internal reachability, or -inf if none.
+
+    The member that comes first in the ordering is skipped: its reachability
+    is the jump into the cluster, not a distance inside it.
+    """
+    var thr = List[Float64](capacity=n_labels)
+    var seen = List[Bool](capacity=n_labels)
+    for _ in range(n_labels):
+        thr.append(-inf[DType.float64]())
+        seen.append(False)
+    for i in range(len(ordering)):
+        var s = ordering[i]
+        var lab = labels[s]
+        if lab < 0:
+            continue
+        if not seen[lab]:
+            seen[lab] = True
+            continue
+        var r = reachability[s]
+        if not isinf(r) and r > thr[lab]:
+            thr[lab] = r
+    return thr^
+
+
+def _predict_xi[
+    dtype: DType
+](
+    X_query: Matrix[dtype],
+    fit_X: Matrix[dtype],
+    labels: List[Int],
+    core_distances: List[Float64],
+    reachability: List[Float64],
+    ordering: List[Int],
+    metric: String,
+    p: Float64,
+) raises -> List[Int]:
+    """Assign queries to xi clusters by reachability from fitted core samples.
+
+    A query that coincides with a clustered fitted sample (distance exactly
+    0, or identical coordinates) takes that sample's label, smallest index
+    first. Otherwise the clustered core sample minimizing
+    $r = \\max(\\text{core}(o), d(q, o))$ is chosen (ties: smallest index);
+    the query joins that sample's cluster if `r` does not exceed the
+    cluster's largest internal reachability, otherwise it is noise.
+    """
+    var decimals = _round_decimals[dtype]()
+    var code = _metric_code(metric)
+    var n_fit = len(labels)
+    var n_labels = 0
+    for o in range(n_fit):
+        if labels[o] + 1 > n_labels:
+            n_labels = labels[o] + 1
+    var thr = _xi_cluster_thresholds(labels, reachability, ordering, n_labels)
+
+    var preds = List[Int](capacity=X_query.rows)
+    for q in range(X_query.rows):
+        var exact = -1
+        var best = -1
+        var best_r = inf[DType.float64]()
+        for o in range(n_fit):
+            if labels[o] < 0:
+                continue
+            var d = _pair_distance[dtype](X_query, q, fit_X, o, code, p)
+            if _exact_match(
+                labels, d, _rows_equal[dtype](X_query, q, fit_X, o), o
+            ):
+                exact = o
+                break
+            if isinf(core_distances[o]):
+                continue
+            # Rounded like fitted reachability so the comparison with the
+            # cluster thresholds uses the same precision.
+            var r = _np_round(max(core_distances[o], d), decimals)
+            if best < 0 or r < best_r:
+                best = o
+                best_r = r
+        if exact >= 0:
+            preds.append(labels[exact])
+        elif best >= 0 and best_r <= thr[labels[best]]:
+            preds.append(labels[best])
+        else:
+            preds.append(-1)
+    return preds^
