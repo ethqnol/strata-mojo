@@ -1,6 +1,7 @@
 from ..core.matrix import Matrix
 from ..core.linalg import (
     gemm,
+    syrk,
     dense_dot_vec,
     svd,
     solve,
@@ -175,11 +176,10 @@ struct Ridge[
         var N = X.rows
 
         if self.solver == "auto" or self.solver == "cholesky":
-            var Xt = X.transpose()
-            var XtX = gemm(Xt, X)
+            var XtX = syrk(X, trans=True)
             for i in range(D):
                 XtX[i, i] += self.alpha
-            var Xty = dense_dot_vec(Xt, y)
+            var Xty = dense_dot_vec(X, y, trans_a=True)
             return solve_cholesky(XtX, Xty)
         elif self.solver == "svd" or self.solver == "lsqr":
             var svd_res = svd(X)
@@ -204,11 +204,10 @@ struct Ridge[
                 beta.append(val)
             return beta^
         elif self.solver == "solve" or self.solver == "lu":
-            var Xt = X.transpose()
-            var XtX = gemm(Xt, X)
+            var XtX = syrk(X, trans=True)
             for i in range(D):
                 XtX[i, i] += self.alpha
-            var Xty = dense_dot_vec(Xt, y)
+            var Xty = dense_dot_vec(X, y, trans_a=True)
             return solve(XtX, Xty)
         else:
             raise InvalidParameterError.error(
@@ -244,11 +243,10 @@ struct Ridge[
             )
 
         comptime if feat_dtype == Self.compute_dtype:
-            var coef_copy = List[Scalar[feat_dtype]](capacity=len(self.coef_))
-            for i in range(len(self.coef_)):
-                coef_copy.append(Scalar[feat_dtype](self.coef_[i]))
             return dense_dot_vec[feat_dtype](
-                X, coef_copy, bias=Scalar[feat_dtype](self.intercept_)
+                X,
+                rebind[List[Scalar[feat_dtype]]](self.coef_),
+                bias=Scalar[feat_dtype](self.intercept_),
             )
         else:
             var X_comp = X.cast[Self.compute_dtype]()

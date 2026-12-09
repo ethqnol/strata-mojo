@@ -438,9 +438,8 @@ struct BernoulliNB[
                 b += self.neg_feature_log_prob_[k, j]
             bias.append(b)
 
-        # GEMM: (M x D) @ (D x K) -> (M x K)
-        var W_T = W.transpose()
-        var joint_ll = gemm(X_bin, W_T)
+        # GEMM: (M x D) @ (K x D)^T -> (M x K)
+        var joint_ll = gemm(X_bin, W, trans_b=True)
 
         for i in range(M):
             for k in range(K):

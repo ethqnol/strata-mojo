@@ -1,4 +1,5 @@
 from ..core.matrix import Matrix
+from ..core.linalg import gemm, dense_dot_vec
 from ..base.estimator import Classifier
 from ..utils.validation import (
     check_X_y,
@@ -328,27 +329,42 @@ struct LinearSVC[compute_dtype: DType = DType.float64](
             )
 
         var N = X.rows
-        var d = self.n_features_in_
         var K = len(self.classes_)
-        var X_comp = X.cast[Self.compute_dtype]()
 
         if K == 2:
-            var scores = Matrix[Self.compute_dtype](N, 1, 0)
+            var w = self.coef_.row(0)
             var b = self.intercept_[0]
-            for i in range(N):
-                var dot: Scalar[Self.compute_dtype] = 0.0
-                for j in range(d):
-                    dot += X_comp[i, j] * self.coef_[0, j]
-                scores[i, 0] = dot + b
-            return scores^
+            var scores_vec: List[Scalar[Self.compute_dtype]]
+            comptime if feat_dtype == Self.compute_dtype:
+                scores_vec = dense_dot_vec[Self.compute_dtype](
+                    rebind[Matrix[Self.compute_dtype]](X), w, bias=b
+                )
+            else:
+                var X_comp = X.cast[Self.compute_dtype]()
+                scores_vec = dense_dot_vec[Self.compute_dtype](
+                    X_comp, w, bias=b
+                )
+            return Matrix[Self.compute_dtype](N, 1, scores_vec^)
         else:
-            var scores = Matrix[Self.compute_dtype](N, K, 0)
+            var scores: Matrix[Self.compute_dtype]
+            comptime if feat_dtype == Self.compute_dtype:
+                scores = gemm(
+                    rebind[Matrix[Self.compute_dtype]](X),
+                    self.coef_,
+                    trans_b=True,
+                )
+            else:
+                var X_comp = X.cast[Self.compute_dtype]()
+                scores = gemm(X_comp, self.coef_, trans_b=True)
+            var s_ptr = scores.data.unsafe_ptr()
+            var b_ptr = self.intercept_.unsafe_ptr()
             for i in range(N):
+                var row_off = i * K
                 for k in range(K):
-                    var dot: Scalar[Self.compute_dtype] = 0.0
-                    for j in range(d):
-                        dot += X_comp[i, j] * self.coef_[k, j]
-                    scores[i, k] = dot + self.intercept_[k]
+                    var cur = s_ptr.unsafe_offset(row_off + k).unsafe_load()
+                    s_ptr.unsafe_offset(row_off + k).unsafe_store(
+                        cur + b_ptr.unsafe_offset(k).unsafe_load()
+                    )
             return scores^
 
     def predict[

@@ -1,4 +1,5 @@
 from std.math import abs, max
+from std.sys.info import simd_width_of
 from ..core.matrix import Matrix
 from ..exceptions.errors import InvalidParameterError, DimensionMismatchError
 
@@ -86,7 +87,7 @@ def _coordinate_descent_elastic_net[
 
     # Precalculate column squared L2 norms normalized by N
     var c_norms = List[Scalar[dtype]](capacity=D)
-    comptime simd_width = 4 if dtype == DType.float64 else 8
+    comptime simd_width = simd_width_of[dtype]()
 
     for j in range(D):
         var j_offset = j * N

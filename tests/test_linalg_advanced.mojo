@@ -8,6 +8,8 @@ from std.testing import (
 from strata import (
     Matrix,
     gemm,
+    syrk,
+    dense_dot_vec,
     svd,
     qr,
     cholesky,
@@ -793,6 +795,159 @@ def test_lstsq_underdetermined_fat_matrix() raises:
     var Ax1 = A[1, 0] * x[0] + A[1, 1] * x[1] + A[1, 2] * x[2]
     assert_almost_equal(Ax0, b[0], rtol=1e-4)
     assert_almost_equal(Ax1, b[1], rtol=1e-4)
+
+
+def test_gemm_transpose_flags_and_empty() raises:
+    var A = Matrix[DType.float64](3, 4, 0.0)
+    var B = Matrix[DType.float64](4, 2, 0.0)
+    for r in range(A.rows):
+        for c in range(A.cols):
+            A[r, c] = Float64(r * 4 + c + 1)
+    for r in range(B.rows):
+        for c in range(B.cols):
+            B[r, c] = Float64((r + 1) * 2 - c)
+
+    var C_nn = gemm(A, B)
+    var A_t = A.transpose()
+    var B_t = B.transpose()
+
+    var C_tn = gemm(A_t, B, trans_a=True)
+    var C_nt = gemm(A, B_t, trans_b=True)
+    var C_tt = gemm(A_t, B_t, trans_a=True, trans_b=True)
+    for r in range(3):
+        for c in range(2):
+            assert_almost_equal(C_tn[r, c], C_nn[r, c], atol=1e-12)
+            assert_almost_equal(C_nt[r, c], C_nn[r, c], atol=1e-12)
+            assert_almost_equal(C_tt[r, c], C_nn[r, c], atol=1e-12)
+
+    # Integer fallback transpose combinations (covers non-BLAS SIMD paths)
+    var Ai = A.cast[DType.int32]()
+    var Bi = B.cast[DType.int32]()
+    var Ci_nn = gemm(Ai, Bi)
+    var Ai_t = Ai.transpose()
+    var Bi_t = Bi.transpose()
+    var Ci_tn = gemm(Ai_t, Bi, trans_a=True)
+    var Ci_nt = gemm(Ai, Bi_t, trans_b=True)
+    var Ci_tt = gemm(Ai_t, Bi_t, trans_a=True, trans_b=True)
+    for r in range(3):
+        for c in range(2):
+            assert_equal(Ci_tn[r, c], Ci_nn[r, c])
+            assert_equal(Ci_nt[r, c], Ci_nn[r, c])
+            assert_equal(Ci_tt[r, c], Ci_nn[r, c])
+
+    # Float32 transpose parity
+    var A32 = A.cast[DType.float32]()
+    var B32 = B.cast[DType.float32]()
+    var C32 = gemm(A32.transpose(), B32.transpose(), trans_a=True, trans_b=True)
+    for r in range(3):
+        for c in range(2):
+            assert_almost_equal(Float64(C32[r, c]), C_nn[r, c], atol=1e-4)
+
+    # Empty dimensions and mismatch errors
+    var empty_0x3 = Matrix[DType.float64](0, 3, 0.0)
+    var mat_3x2 = Matrix[DType.float64](3, 2, 1.0)
+    var empty_res = gemm(empty_0x3, mat_3x2)
+    assert_equal(empty_res.rows, 0)
+    assert_equal(empty_res.cols, 2)
+
+    var mat_2x0 = Matrix[DType.float64](2, 0, 0.0)
+    var mat_0x3 = Matrix[DType.float64](0, 3, 0.0)
+    var zero_k_res = gemm(mat_2x0, mat_0x3)
+    assert_equal(zero_k_res.rows, 2)
+    assert_equal(zero_k_res.cols, 3)
+    for r in range(2):
+        for c in range(3):
+            assert_equal(zero_k_res[r, c], 0.0)
+
+    with assert_raises():
+        _ = gemm(A, B, trans_a=True)
+
+
+def test_syrk_gram_symmetry_and_parity() raises:
+    var A = Matrix[DType.float64](5, 3, 0.0)
+    for r in range(5):
+        for c in range(3):
+            A[r, c] = Float64(r + 1) * 0.5 - Float64(c)
+
+    var XtX = syrk(A, trans=True)
+    var XtX_ref = gemm(A, A, trans_a=True, trans_b=False)
+    assert_equal(XtX.rows, 3)
+    assert_equal(XtX.cols, 3)
+    for i in range(3):
+        for j in range(3):
+            assert_equal(XtX[i, j], XtX[j, i])
+            assert_almost_equal(XtX[i, j], XtX_ref[i, j], atol=1e-12)
+
+    var XXt = syrk(A, trans=False)
+    var XXt_ref = gemm(A, A, trans_a=False, trans_b=True)
+    assert_equal(XXt.rows, 5)
+    assert_equal(XXt.cols, 5)
+    for i in range(5):
+        for j in range(5):
+            assert_equal(XXt[i, j], XXt[j, i])
+            assert_almost_equal(XXt[i, j], XXt_ref[i, j], atol=1e-12)
+
+    var A32 = A.cast[DType.float32]()
+    var G32 = syrk(A32, trans=True)
+    for i in range(3):
+        for j in range(3):
+            assert_almost_equal(Float64(G32[i, j]), XtX_ref[i, j], atol=1e-4)
+
+    var Ai = Matrix[DType.int32](3, 2, 2)
+    var Gi = syrk(Ai, trans=True)
+    assert_equal(Gi[0, 0], 12)
+    assert_equal(Gi[1, 1], 12)
+
+    var empty_syrk = syrk(Matrix[DType.float64](0, 4, 0.0), trans=True)
+    assert_equal(empty_syrk.rows, 4)
+    assert_equal(empty_syrk.cols, 4)
+    assert_equal(empty_syrk[0, 0], 0.0)
+
+
+def test_dense_dot_vec_transpose_and_tails() raises:
+    var row_counts: List[Int] = [1, 2, 3, 5, 19]
+    for idx in range(len(row_counts)):
+        var R = row_counts[idx]
+        var C = 11
+        var A = Matrix[DType.float64](R, C, 0.0)
+        for r in range(R):
+            for c in range(C):
+                A[r, c] = Float64((r + 1) * (c + 1))
+
+        var x_r = List[Scalar[DType.float64]](capacity=C)
+        for c in range(C):
+            x_r.append(Float64(c) * 0.5)
+        var y = dense_dot_vec(A, x_r, bias=2.5)
+        assert_equal(len(y), R)
+        for r in range(R):
+            var exp_v: Float64 = 2.5
+            for c in range(C):
+                exp_v += A[r, c] * x_r[c]
+            assert_almost_equal(y[r], exp_v, atol=1e-10)
+
+        var x_t = List[Scalar[DType.float64]](capacity=R)
+        for r in range(R):
+            x_t.append(Float64(r) + 1.0)
+        var yt = dense_dot_vec(A, x_t, bias=-1.0, trans_a=True)
+        assert_equal(len(yt), C)
+        for c in range(C):
+            var exp_t: Float64 = -1.0
+            for r in range(R):
+                exp_t += A[r, c] * x_t[r]
+            assert_almost_equal(yt[c], exp_t, atol=1e-10)
+
+    with assert_raises():
+        _ = dense_dot_vec(
+            Matrix[DType.float64](3, 4, 1.0),
+            [1.0, 2.0, 3.0],
+            trans_a=False,
+        )
+    with assert_raises():
+        _ = dense_dot_vec(
+            Matrix[DType.float64](3, 4, 1.0),
+            [1.0, 2.0, 3.0, 4.0],
+            trans_a=True,
+        )
 
 
 def main() raises:

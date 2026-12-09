@@ -95,8 +95,7 @@ struct TruncatedSVD[compute_dtype: DType = DType.float64](
             for c in range(D):
                 components[i, c] = svd_res.Vt[i, c] * flip_sign
 
-        var comp_t = components.transpose()
-        var X_proj = gemm(X_comp, comp_t)
+        var X_proj = gemm(X_comp, components, trans_b=True)
 
         var denom: Scalar[Self.compute_dtype] = (
             Scalar[Self.compute_dtype](N - 1) if N > 1 else 1.0
@@ -284,11 +283,21 @@ struct TruncatedSVD[compute_dtype: DType = DType.float64](
                 "TruncatedSVD.transform",
             )
 
-        var X_comp = X.cast[Self.compute_dtype]()
-        var comp_t = self.components_.transpose()
-        var X_proj = gemm(X_comp, comp_t)
+        var X_proj: Matrix[Self.compute_dtype]
+        comptime if in_dtype == Self.compute_dtype:
+            X_proj = gemm(
+                rebind[Matrix[Self.compute_dtype]](X),
+                self.components_,
+                trans_b=True,
+            )
+        else:
+            var X_comp = X.cast[Self.compute_dtype]()
+            X_proj = gemm(X_comp, self.components_, trans_b=True)
 
-        return X_proj.cast[in_dtype]()
+        comptime if in_dtype == Self.compute_dtype:
+            return rebind[Matrix[in_dtype]](X_proj).copy()
+        else:
+            return X_proj.cast[in_dtype]()
 
     def transform[
         in_dtype: DType
@@ -314,11 +323,20 @@ struct TruncatedSVD[compute_dtype: DType = DType.float64](
                 "TruncatedSVD.transform",
             )
 
-        var X_comp = X.cast[Self.compute_dtype]()
         var comp_t = self.components_.transpose()
-        var X_proj = spmm[Self.compute_dtype](X_comp, comp_t)
+        var X_proj: Matrix[Self.compute_dtype]
+        comptime if in_dtype == Self.compute_dtype:
+            X_proj = spmm[Self.compute_dtype](
+                rebind[CSRMatrix[Self.compute_dtype]](X), comp_t
+            )
+        else:
+            var X_comp = X.cast[Self.compute_dtype]()
+            X_proj = spmm[Self.compute_dtype](X_comp, comp_t)
 
-        return X_proj.cast[in_dtype]()
+        comptime if in_dtype == Self.compute_dtype:
+            return rebind[Matrix[in_dtype]](X_proj).copy()
+        else:
+            return X_proj.cast[in_dtype]()
 
     def fit_transform[
         in_dtype: DType

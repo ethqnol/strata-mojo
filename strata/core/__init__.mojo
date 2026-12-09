@@ -6,6 +6,7 @@ from .csc_matrix import CSCMatrix
 from .sparse import SparseMatrix
 from .linalg import (
     gemm,
+    syrk,
     dense_dot_vec,
     svd,
     qr,

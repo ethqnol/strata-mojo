@@ -347,9 +347,29 @@ struct NearestNeighbors[compute_dtype: DType = DType.float64](
         var is_sqeuclidean = self.metric == "sqeuclidean"
 
         if (is_euclidean or is_sqeuclidean) and self.n_samples_fit_ >= 50:
-            var X_comp = X.cast[Self.compute_dtype]()
-            var X_train_T = self._fit_X.transpose()
-            var G = gemm(X_comp, X_train_T)
+            var G: Matrix[Self.compute_dtype]
+            var s_query = List[Scalar[Self.compute_dtype]](capacity=n_queries)
+            comptime if in_dtype == Self.compute_dtype:
+                G = gemm(
+                    rebind[Matrix[Self.compute_dtype]](X),
+                    self._fit_X,
+                    trans_b=True,
+                )
+                for q in range(n_queries):
+                    var sum_val: Scalar[Self.compute_dtype] = 0.0
+                    for j in range(self.n_features_in_):
+                        var v = Scalar[Self.compute_dtype](X[q, j])
+                        sum_val += v * v
+                    s_query.append(sum_val)
+            else:
+                var X_comp = X.cast[Self.compute_dtype]()
+                G = gemm(X_comp, self._fit_X, trans_b=True)
+                for q in range(n_queries):
+                    var sum_val: Scalar[Self.compute_dtype] = 0.0
+                    for j in range(self.n_features_in_):
+                        var v = X_comp[q, j]
+                        sum_val += v * v
+                    s_query.append(sum_val)
 
             var s_train = List[Scalar[Self.compute_dtype]](
                 capacity=self.n_samples_fit_
@@ -360,14 +380,6 @@ struct NearestNeighbors[compute_dtype: DType = DType.float64](
                     var v = self._fit_X[i, j]
                     sum_val += v * v
                 s_train.append(sum_val)
-
-            var s_query = List[Scalar[Self.compute_dtype]](capacity=n_queries)
-            for q in range(n_queries):
-                var sum_val: Scalar[Self.compute_dtype] = 0.0
-                for j in range(self.n_features_in_):
-                    var v = X_comp[q, j]
-                    sum_val += v * v
-                s_query.append(sum_val)
 
             var g_ptr = G.data.unsafe_ptr()
             var s_ptr = s_train.unsafe_ptr()

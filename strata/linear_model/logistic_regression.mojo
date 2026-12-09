@@ -210,8 +210,7 @@ struct LogisticRegression[
             grad_b.append(0)
 
         for _ in range(self.max_iter):
-            var W_T = W.transpose()
-            var Z = gemm(X_comp, W_T)
+            var Z = gemm(X_comp, W, trans_b=True)
 
             var z_ptr = Z.data.unsafe_ptr()
             var e_ptr = E.data.unsafe_ptr()
@@ -256,8 +255,7 @@ struct LogisticRegression[
                     if self.fit_intercept:
                         grad_b[k] += err
 
-            var E_T = E.transpose()
-            var grad_W = gemm(E_T, X_comp)
+            var grad_W = gemm(E, X_comp, trans_a=True)
             var gw_ptr = grad_W.data.unsafe_ptr()
             var w_ptr = W.data.unsafe_ptr()
 
@@ -336,9 +334,16 @@ struct LogisticRegression[
 
         var N = X.rows
         var K = len(self.classes_)
-        var X_comp = X.cast[Self.compute_dtype]()
-        var W_T = self.coef_.transpose()
-        var Z = gemm(X_comp, W_T)
+        var Z: Matrix[Self.compute_dtype]
+        comptime if feat_dtype == Self.compute_dtype:
+            Z = gemm(
+                rebind[Matrix[Self.compute_dtype]](X),
+                self.coef_,
+                trans_b=True,
+            )
+        else:
+            var X_comp = X.cast[Self.compute_dtype]()
+            Z = gemm(X_comp, self.coef_, trans_b=True)
         var z_ptr = Z.data.unsafe_ptr()
 
         var probs_data = List[Scalar[feat_dtype]](capacity=N * K)
@@ -399,10 +404,16 @@ struct LogisticRegression[
 
         var N = X.rows
         var K = len(self.classes_)
-        var X_comp = X.cast[Self.compute_dtype]()
-
-        var W_T = self.coef_.transpose()
-        var Z = gemm(X_comp, W_T)
+        var Z: Matrix[Self.compute_dtype]
+        comptime if feat_dtype == Self.compute_dtype:
+            Z = gemm(
+                rebind[Matrix[Self.compute_dtype]](X),
+                self.coef_,
+                trans_b=True,
+            )
+        else:
+            var X_comp = X.cast[Self.compute_dtype]()
+            Z = gemm(X_comp, self.coef_, trans_b=True)
         var z_ptr = Z.data.unsafe_ptr()
 
         var preds = List[Int](capacity=N)
