@@ -409,3 +409,36 @@ def _compute_optics_graph[
                     )
 
     return _OpticsGraph(ordering^, core^, reachability^, predecessor^)
+
+
+# ---------------------------------------------------------------------------
+# DBSCAN-style extraction
+# ---------------------------------------------------------------------------
+
+
+def _extract_dbscan_labels(
+    reachability: List[Float64],
+    core_distances: List[Float64],
+    ordering: List[Int],
+    eps: Float64,
+) -> List[Int]:
+    """Cut the reachability plot at `eps` into DBSCAN-equivalent labels.
+
+    Walking the ordering, a sample that is unreachable within `eps` but is
+    itself a core point at `eps` opens a new cluster; unreachable non-core
+    samples are noise.
+    """
+    var n = len(core_distances)
+    var labels = List[Int](capacity=n)
+    for _ in range(n):
+        labels.append(0)
+    var counter = 0
+    for i in range(len(ordering)):
+        var s = ordering[i]
+        if reachability[s] > eps and core_distances[s] <= eps:
+            counter += 1
+        labels[s] = counter - 1
+    for s in range(n):
+        if reachability[s] > eps and not (core_distances[s] <= eps):
+            labels[s] = -1
+    return labels^
