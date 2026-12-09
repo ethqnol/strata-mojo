@@ -1,6 +1,8 @@
 from std.math import sqrt
+from std.memory import unsafe_memcpy
+from std.sys.info import size_of
 from std.time import perf_counter_ns
-from strata import Matrix, CSRMatrix
+from strata import BufferReader, Matrix, CSRMatrix
 from strata.utils.random import PRNG
 
 
@@ -279,3 +281,89 @@ def make_synthetic_counts(
             X[i, j] = count_val
 
     return (X^, y^)
+
+
+def matrix_frobenius_norm(A: Matrix[DType.float64]) -> Float64:
+    """Compute Frobenius norm of a dense Matrix[Float64]."""
+    var total: Float64 = 0.0
+    for i in range(len(A.data)):
+        var v = A.data[i]
+        total += v * v
+    return sqrt(total)
+
+
+def vector_l2_norm(v: List[Scalar[DType.float64]]) -> Float64:
+    """Compute Euclidean L2 norm of a Float64 vector."""
+    var total: Float64 = 0.0
+    for i in range(len(v)):
+        var x = v[i]
+        total += x * x
+    return sqrt(total)
+
+
+def load_matrix_f64(path: String) raises -> Matrix[DType.float64]:
+    """Load dense Matrix[Float64] from binary file (int64 rows, cols + f64 data).
+    """
+    var reader = BufferReader.from_file(path)
+    return reader.read_matrix[DType.float64]()
+
+
+def load_vector_f64(path: String) raises -> List[Scalar[DType.float64]]:
+    """Load Float64 vector from binary file (int64 n + f64 data)."""
+    var reader = BufferReader.from_file(path)
+    var n = reader.read_int()
+    var res = List[Scalar[DType.float64]](capacity=n)
+    if n > 0:
+        var num_bytes = n * size_of[DType.float64]()
+        if reader.cursor + num_bytes > len(reader.buffer):
+            raise Error("Unexpected EOF reading Float64 vector")
+        res.resize(n, 0.0)
+        var src_ptr = reader.buffer.unsafe_ptr().unsafe_offset(reader.cursor)
+        var dst_ptr = res.unsafe_ptr().unsafe_bitcast[UInt8]()
+        unsafe_memcpy(dest=dst_ptr, src=src_ptr, count=num_bytes)
+    return res^
+
+
+def load_vector_i32(path: String) raises -> List[Scalar[DType.int32]]:
+    """Load Int32 vector from binary file (int64 n + i32 data)."""
+    var reader = BufferReader.from_file(path)
+    var n = reader.read_int()
+    var res = List[Scalar[DType.int32]](capacity=n)
+    if n > 0:
+        var num_bytes = n * size_of[DType.int32]()
+        if reader.cursor + num_bytes > len(reader.buffer):
+            raise Error("Unexpected EOF reading Int32 vector")
+        res.resize(n, 0)
+        var src_ptr = reader.buffer.unsafe_ptr().unsafe_offset(reader.cursor)
+        var dst_ptr = res.unsafe_ptr().unsafe_bitcast[UInt8]()
+        unsafe_memcpy(dest=dst_ptr, src=src_ptr, count=num_bytes)
+    return res^
+
+
+def load_csr_f64(path: String) raises -> CSRMatrix[DType.float64]:
+    """Load CSRMatrix[Float64] from binary file (rows, cols, nnz, indptr, indices, data).
+    """
+    var reader = BufferReader.from_file(path)
+    var rows = reader.read_int()
+    var cols = reader.read_int()
+    var nnz = reader.read_int()
+
+    var indptr = List[Int](capacity=rows + 1)
+    for _ in range(rows + 1):
+        indptr.append(reader.read_int())
+
+    var indices = List[Int](capacity=nnz)
+    for _ in range(nnz):
+        indices.append(reader.read_int())
+
+    var data = List[Scalar[DType.float64]](capacity=nnz)
+    if nnz > 0:
+        var num_bytes = nnz * size_of[DType.float64]()
+        if reader.cursor + num_bytes > len(reader.buffer):
+            raise Error("Unexpected EOF reading CSR data")
+        data.resize(nnz, 0.0)
+        var src_ptr = reader.buffer.unsafe_ptr().unsafe_offset(reader.cursor)
+        var dst_ptr = data.unsafe_ptr().unsafe_bitcast[UInt8]()
+        unsafe_memcpy(dest=dst_ptr, src=src_ptr, count=num_bytes)
+
+    return CSRMatrix[DType.float64](rows, cols, data^, indices^, indptr^)
