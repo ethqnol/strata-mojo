@@ -1014,5 +1014,507 @@ def test_optics_integer_input() raises:
 # ===----------------------------------------------------------------------=== #
 
 
+def test_optics_predict_dbscan_rules() raises:
+    # Labels [0,0,0,0,0,1,1,-1,1,-1,-1]; candidates are core at e=1.5 with a
+    # label: samples 0-4 (cluster 0) and 6 (cluster 1). Sample 8 is a border
+    # point of cluster 1 and is NOT a candidate.
+    var opt = OPTICS(min_samples=3, cluster_method="dbscan", eps=1.5)
+    opt.fit(_small())
+    _assert_ints(opt.labels_, [0, 0, 0, 0, 0, 1, 1, -1, 1, -1, -1], "labels_")
+    var q = _mat(
+        6,
+        2,
+        [
+            8.0,
+            7.0,  # equal to fitted core sample 6 -> its label
+            8.0,
+            8.0,  # distance 1 to sample 6
+            9.0,
+            9.0,  # 1 from border sample 8, 2.236 from core 6 -> noise
+            2.0,
+            2.5,  # exactly e = 1.5 from sample 4 -> inclusive
+            2.0,
+            2.6,  # 1.6 > e -> noise
+            0.5,
+            0.5,
+        ],
+    )
+    _assert_ints(opt.predict(q), [1, 1, -1, 0, -1, 0], "dbscan predict")
+
+    # Tie: query 4 is at distance 2 from sample 0 (x=6) and sample 5 (x=2);
+    # the smallest fitted index wins.
+    var T = _mat(6, 1, [6.0, 7.0, 8.0, 0.0, 1.0, 2.0])
+    var tie = OPTICS(min_samples=2, cluster_method="dbscan", eps=2.0)
+    tie.fit(T)
+    _assert_ints(tie.labels_, [0, 0, 0, 1, 1, 1], "tie labels_")
+    var tq = _mat(4, 1, [4.0, 5.0, -2.0, 10.5])
+    _assert_ints(tie.predict(tq), [0, 0, 1, -1], "tie predict")
+
+    # eps unset: the cut height is max_eps (1.5); candidates 0-4 and 6.
+    var unset = OPTICS(min_samples=3, max_eps=1.5, cluster_method="dbscan")
+    unset.fit(_small())
+    _assert_ints(
+        unset.labels_, _i("0 0 0 0 0 -1 1 -1 1 -1 -1"), "eps unset labels_"
+    )
+    var uq = _xmat(4, 2, "2 2.5 2 2.6 8 8 9 9")
+    _assert_ints(unset.predict(uq), _i("0 -1 1 -1"), "eps unset predict")
+
+
+def test_optics_predict_xi_rules() raises:
+    # Thresholds: cluster 0 = max reach of samples 1-4 = 1.0 (sample 0 is
+    # first in the ordering); cluster 1 = max reach of 5, 7, 8, 9 = 3.0
+    # (sample 6 opens the cluster with reach 7.07 and is excluded).
+    var opt = OPTICS(min_samples=3)
+    opt.fit(_small())
+    _assert_ints(opt.labels_, _small_xi_labels(), "labels_")
+    var q = _mat(
+        8,
+        2,
+        [
+            0.0,
+            0.0,  # fitted core sample 0: r = core = 1.0 <= 1.0
+            0.5,
+            0.5,  # r = max(1.0, 0.707) = 1.0
+            8.0,
+            8.0,  # best r = 1.414 via sample 6
+            4.5,
+            4.5,  # best r = 3.536 via sample 5 > 3.0 -> noise
+            7.0,
+            12.0,  # r = 3.0 via sample 7: equal to threshold -> accepted
+            7.0,
+            12.5,  # r = 3.5 -> noise
+            4.0,
+            9.0,  # fitted sample 9 (core 3.606 > thr): wins via sample 7
+            9.0,
+            0.0,  # the fitted outlier: nearest candidate too far -> noise
+        ],
+    )
+    _assert_ints(opt.predict(q), [0, 0, 1, -1, 1, -1, 1, -1], "xi predict")
+    # Fitted points map back to their own labels.
+    _assert_ints(opt.predict(_small()), opt.labels_, "predict(X_fit)")
+
+    # Tie on r: query 16 has r = 3 via sample 0 (x=14, core 3, cluster 0) and
+    # via sample 1 (x=19, core 2, cluster 1); the smaller index wins.
+    var T = _mat(8, 1, [14.0, 19.0, 21.0, 25.0, 0.0, 4.0, 8.0, 11.0])
+    var tie = OPTICS(min_samples=2)
+    tie.fit(T)
+    _assert_ints(tie.labels_, [0, 1, 1, 1, 0, 0, 0, 0], "tie labels_")
+    _assert_floats(
+        tie.core_distances_,
+        [3.0, 2.0, 2.0, 4.0, 4.0, 4.0, 3.0, 3.0],
+        F64_TOL,
+        "tie core",
+    )
+    var tq = _mat(1, 1, [16.0])
+    _assert_ints(tie.predict(tq), [0], "xi tie predict")
+
+
+def _blobs() raises -> Matrix[DType.float64]:
+    """45 points from sklearn make_blobs(centers=3, random_state=15), rounded
+    to one decimal."""
+    return _xmat(
+        45,
+        2,
+        (
+            "-9.2 -1.4 -9.1 -1.5 -5.1 0.9 5.8 -5.0 -9.7 -3.0 -5.5 0.9 7.2 -6.9"
+            " -9.7 -0.7 6.9 -7.4 -7.0 -4.1 -6.9 -2.5 -8.3 -4.5 -9.3 -3.5 7.7"
+            " -6.0 -8.9 -3.3 -4.7 1.2 -2.9 -1.1 5.9 -7.5 -8.3 -3.8 -3.5 0.8"
+            " -8.7 -4.3 5.5 -8.1 -3.3 1.3 -4.0 2.5 -5.3 1.8 -7.7 -3.4 -3.9 0.8"
+            " 6.8 -4.8 -4.8 -0.7 7.1 -7.6 6.7 -6.9 -4.2 0.7 5.2 -7.9 6.8 -6.1"
+            " 7.7 -6.4 -4.4 -0.5 -5.1 -0.6 -8.7 -2.1 7.3 -8.3 8.5 -5.1 -4.5"
+            " -2.1 -9.2 -1.0 6.4 -5.8 -9.2 -2.4 -4.1 3.0"
+        ),
+    )
+
+
+def test_optics_predict_exact_match_override() raises:
+    var X = _blobs()
+    var expected = _i(
+        "0 0 1 2 0 1 2 0 2 0 0 0 0 2 0 1 1 2 0 1 0 2 1 1 1 0 1 2 1 2 2 1 2"
+        " 2 2 1 1 0 2 2 0 0 2 0 1"
+    )
+    # xi: sample 40 is in cluster 0, but the plain reachability rule would
+    # send it to cluster 1. Coinciding with a clustered training sample wins.
+    var xi_opt = OPTICS(min_samples=8)
+    xi_opt.fit(X)
+    _assert_ints(xi_opt.labels_, expected, "xi labels_")
+    _assert_ints(xi_opt.predict(X), expected, "xi predict(X_fit)")
+    # dbscan at eps=2.45 (no distance within 0.008 of it): sample 40 is a
+    # NON-core member of cluster 0 (core 2.96) whose nearest core sample is
+    # in cluster 1; its own coordinates still map to cluster 0.
+    var db_opt = OPTICS(min_samples=8, cluster_method="dbscan", eps=2.45)
+    db_opt.fit(X)
+    _assert_ints(db_opt.labels_, expected, "dbscan labels_")
+    assert_true(db_opt.core_distances_[40] > 2.45)
+    _assert_ints(db_opt.predict(_xmat(1, 2, "-4.5 -2.1")), [0], "sample 40")
+    _assert_ints(db_opt.predict(X), expected, "dbscan predict(X_fit)")
+
+
+def test_optics_predict_non_euclidean_metrics() raises:
+    # Manhattan model on SMALL: thresholds 1.0 (cluster 0) and 3.0
+    # (cluster 1). (5, 5) is 3.6 from (7, 7) in L2 (would be accepted with
+    # core 3) but 4 in L1, so it is noise.
+    var man = OPTICS(min_samples=3, metric="manhattan")
+    man.fit(_small())
+    var qm = _xmat(5, 2, "0.5 0.5 5 5 8 9 7 10.5 2 2")
+    _assert_ints(man.predict(qm), _i("0 -1 1 1 -1"), "manhattan predict")
+    # Cosine model: only directions matter; (0.1, 3) joins the vertical
+    # cluster although it is far from every sample in L2.
+    var cos = OPTICS(min_samples=3, metric="cosine")
+    cos.fit(_cos_data())
+    var qc = _xmat(6, 2, "3.0 0.2 0.1 3.0 1.0 0.8 -2.0 1.5 1.0 -1.0 0.2 1.2")
+    _assert_ints(cos.predict(qc), _i("0 1 -1 1 -1 1"), "cosine predict")
+
+
+def test_optics_predict_no_candidates() raises:
+    # max_eps=0.5 leaves every core distance inf: all noise, no candidates,
+    # even a query sitting exactly on a fitted point is noise.
+    var q = _mat(2, 2, [0.0, 0.0, 7.0, 7.0])
+    var xi_opt = OPTICS(min_samples=3, max_eps=0.5)
+    xi_opt.fit(_small())
+    assert_equal(xi_opt.n_clusters_, 0)
+    _assert_ints(xi_opt.predict(q), [-1, -1], "xi, no candidates")
+    var db_opt = OPTICS(min_samples=3, max_eps=0.5, cluster_method="dbscan")
+    db_opt.fit(_small())
+    _assert_ints(db_opt.predict(q), [-1, -1], "dbscan, no candidates")
+    # Finite cores but no clustered sample (xi=1 yields no clusters).
+    var none_opt = OPTICS(min_samples=3, xi=1.0)
+    none_opt.fit(_nested())
+    var q2 = _mat(1, 2, [0.0, 0.0])
+    _assert_ints(none_opt.predict(q2), [-1], "xi=1, no candidates")
+
+
+def test_optics_predict_edge_inputs() raises:
+    var unfitted = OPTICS(min_samples=3)
+    with assert_raises(contains="NotFittedError"):
+        _ = unfitted.predict(_small())
+
+    var opt = OPTICS(min_samples=3)
+    opt.fit(_small())
+    var empty = Matrix[DType.float64](0, 2, 0)
+    assert_equal(len(opt.predict(empty)), 0)
+    # Zero rows: a mismatched column count still raises; a bare (0, 0)
+    # matrix carries no width and returns an empty list.
+    with assert_raises(contains="DimensionMismatchError"):
+        _ = opt.predict(Matrix[DType.float64](0, 3, 0))
+    assert_equal(len(opt.predict(Matrix[DType.float64](0, 0, 0))), 0)
+
+    var wrong_dim = Matrix[DType.float64](2, 3, 0)
+    with assert_raises(contains="DimensionMismatchError"):
+        _ = opt.predict(wrong_dim)
+
+    var with_nan = Matrix[DType.float64](2, 2, 0)
+    with_nan[1, 0] = nan[DType.float64]()
+    with assert_raises(contains="NaN"):
+        _ = opt.predict(with_nan)
+    var with_inf = Matrix[DType.float64](1, 2, 0)
+    with_inf[0, 1] = inf[DType.float64]()
+    with assert_raises(contains="NaN or infinity"):
+        _ = opt.predict(with_inf)
+
+
+# ===----------------------------------------------------------------------=== #
+# Integration: fit_predict, Dataset, trait, copies
+# ===----------------------------------------------------------------------=== #
+
+
+def test_optics_fit_predict_equals_labels() raises:
+    var opt = OPTICS(min_samples=3)
+    var labels = opt.fit_predict(_nested())
+    _assert_ints(labels, opt.labels_, "fit_predict == labels_")
+    _assert_ints(labels, _nested_xi_labels(), "fit_predict vs sklearn")
+    # The returned list is a copy, not an alias of labels_.
+    labels[0] = 42
+    assert_equal(opt.labels_[0], 0)
+
+
+def _generic_fit_predict[
+    K: Clusterer
+](mut model: K, X: Matrix[DType.float64]) raises -> List[Int]:
+    return model.fit_predict(X)
+
+
+def test_optics_dataset_interop_and_clusterer_trait() raises:
+    var records = _small()
+    var targets = List[Scalar[DType.float64]](capacity=11)
+    for _ in range(11):
+        targets.append(0.0)
+    var ds = Dataset[DType.float64, DType.float64](records^, targets^)
+    var opt = OPTICS(min_samples=3)
+    fit_dataset[OPTICS[DType.float64], DType.float64, DType.float64](opt, ds)
+    assert_true(opt.is_fitted)
+    _assert_ints(opt.labels_, _small_xi_labels(), "labels_ via Dataset")
+    var preds = predict_dataset[
+        OPTICS[DType.float64], DType.float64, DType.float64
+    ](opt, ds)
+    _assert_ints(preds, _small_xi_labels(), "predict via Dataset")
+
+    var generic = OPTICS(min_samples=3)
+    var labels = _generic_fit_predict(generic, _small())
+    _assert_ints(labels, _small_xi_labels(), "generic Clusterer fit_predict")
+
+
+def _assert_nested_state(model: OPTICS[DType.float64]) raises:
+    assert_true(model.is_fitted)
+    assert_equal(model.n_features_in_, 2)
+    assert_equal(model.n_clusters_, 3)
+    assert_equal(model.min_samples, 3)
+    assert_equal(model.xi, 0.05)
+    _assert_graph(
+        model,
+        _nested_ordering(),
+        _nested_reach(),
+        _nested_core(),
+        _nested_pred(),
+        F64_TOL,
+    )
+    _assert_ints(model.labels_, _nested_xi_labels(), "labels_")
+    _assert_hier(model.cluster_hierarchy_, _nested_xi_hier())
+
+
+def test_optics_copy_isolation_across_refit() raises:
+    var opt = OPTICS(min_samples=3)
+    opt.fit(_nested())
+    var q = _mat(3, 2, [0.0, 0.0, 39.0, 0.0, 20.0, 30.0])
+    var before = opt.predict(q)
+
+    var via_method = opt.copy()
+    var via_ctor = OPTICS[DType.float64](copy=opt)
+
+    # Refit the original with a different n and d.
+    opt.fit(_d1())
+    assert_equal(opt.n_features_in_, 1)
+    assert_equal(len(opt.labels_), 13)
+
+    _assert_nested_state(via_method)
+    _assert_nested_state(via_ctor)
+    # The copies kept their own fitted samples, so 2-D predict still works.
+    _assert_ints(via_method.predict(q), before, "copy() predict")
+    _assert_ints(via_ctor.predict(q), before, "copy ctor predict")
+
+    # Copies are independent of each other too (nested lists included).
+    via_method.labels_[0] = 99
+    via_method.cluster_hierarchy_[0][0] = 99
+    assert_equal(via_ctor.labels_[0], 0)
+    assert_equal(via_ctor.cluster_hierarchy_[0][0], 0)
+
+    var moved = via_ctor^
+    _assert_nested_state(moved)
+
+
+# ===----------------------------------------------------------------------=== #
+# Validation and exception safety
+# ===----------------------------------------------------------------------=== #
+
+
+def test_optics_init_parameter_validation() raises:
+    var defaults = OPTICS()
+    assert_equal(defaults.min_samples, 5)
+    assert_true(isinf(defaults.max_eps))
+    assert_equal(defaults.metric, "euclidean")
+    assert_equal(defaults.p, 2.0)
+    assert_equal(defaults.cluster_method, "xi")
+    assert_equal(defaults.eps, -1.0)
+    assert_equal(defaults.xi, 0.05)
+    assert_true(defaults.predecessor_correction)
+    assert_equal(defaults.min_cluster_size, -1)
+    assert_equal(defaults.algorithm, "auto")
+    assert_false(defaults.is_fitted)
+
+    # Accepted boundaries.
+    _ = OPTICS(min_samples=2, max_eps=0.0, eps=0.0, xi=0.0, min_cluster_size=2)
+    _ = OPTICS(xi=1.0, eps=INF)
+    _ = OPTICS(max_eps=3.0, eps=3.0, cluster_method="dbscan")
+    _ = OPTICS(algorithm="kd_tree", metric="chebyshev")
+    _ = OPTICS(algorithm="brute", metric="cosine")
+
+    with assert_raises(contains="Parameter 'min_samples'"):
+        _ = OPTICS(min_samples=1)
+    with assert_raises(contains="Parameter 'min_samples'"):
+        _ = OPTICS(min_samples=0)
+    with assert_raises(contains="Parameter 'max_eps'"):
+        _ = OPTICS(max_eps=nan[DType.float64]())
+    with assert_raises(contains="Parameter 'max_eps'"):
+        _ = OPTICS(max_eps=-0.5)
+    with assert_raises(contains="Parameter 'metric'"):
+        _ = OPTICS(metric="hamming")
+    with assert_raises(contains="Parameter 'p'"):
+        _ = OPTICS(metric="minkowski", p=0.5)
+    with assert_raises(contains="Parameter 'cluster_method'"):
+        _ = OPTICS(cluster_method="kmeans")
+    with assert_raises(contains="Parameter 'eps'"):
+        _ = OPTICS(eps=-0.5)
+    with assert_raises(contains="Parameter 'eps'"):
+        _ = OPTICS(eps=-2.0)
+    with assert_raises(contains="Parameter 'eps'"):
+        _ = OPTICS(eps=nan[DType.float64]())
+    with assert_raises(contains="Parameter 'eps'"):
+        _ = OPTICS(max_eps=2.0, eps=3.0)
+    with assert_raises(contains="Parameter 'xi'"):
+        _ = OPTICS(xi=-0.01)
+    with assert_raises(contains="Parameter 'xi'"):
+        _ = OPTICS(xi=1.01)
+    with assert_raises(contains="Parameter 'xi'"):
+        _ = OPTICS(xi=nan[DType.float64]())
+    with assert_raises(contains="Parameter 'min_cluster_size'"):
+        _ = OPTICS(min_cluster_size=1)
+    with assert_raises(contains="Parameter 'min_cluster_size'"):
+        _ = OPTICS(min_cluster_size=0)
+    with assert_raises(contains="Parameter 'min_cluster_size'"):
+        _ = OPTICS(min_cluster_size=-2)
+    with assert_raises(contains="Parameter 'algorithm'"):
+        _ = OPTICS(algorithm="ball_tree")
+    with assert_raises(contains="Parameter 'metric'"):
+        _ = OPTICS(algorithm="kd_tree", metric="cosine")
+    with assert_raises(contains="Parameter 'metric'"):
+        _ = OPTICS(algorithm="kd_tree", metric="minkowski", p=3.0)
+
+
+def test_optics_fit_errors() raises:
+    # min_samples == n is fine (see above); n + 1 is not.
+    var too_many = OPTICS(min_samples=12)
+    with assert_raises(contains="Parameter 'min_samples'"):
+        too_many.fit(_small())
+    assert_false(too_many.is_fitted)
+
+    # min_cluster_size > n only matters for xi extraction.
+    var big_mcs = OPTICS(min_samples=3, min_cluster_size=12)
+    with assert_raises(contains="Parameter 'min_cluster_size'"):
+        big_mcs.fit(_small())
+    var big_mcs_dbscan = OPTICS(
+        min_samples=3, min_cluster_size=12, cluster_method="dbscan", eps=1.5
+    )
+    big_mcs_dbscan.fit(_small())
+    assert_true(big_mcs_dbscan.is_fitted)
+
+    var opt = OPTICS(min_samples=2)
+    with assert_raises(contains="DimensionMismatchError"):
+        opt.fit(Matrix[DType.float64](0, 2, 0))
+    with assert_raises(contains="DimensionMismatchError"):
+        opt.fit(Matrix[DType.float64](3, 0, 0))
+    var X_nan = Matrix[DType.float64](3, 2, 0)
+    X_nan[2, 1] = nan[DType.float64]()
+    with assert_raises(contains="NaN"):
+        opt.fit(X_nan)
+    var X_inf = Matrix[DType.float64](3, 2, 0)
+    X_inf[0, 0] = -inf[DType.float64]()
+    with assert_raises(contains="NaN or infinity"):
+        opt.fit(X_inf)
+    assert_false(opt.is_fitted)
+
+
+def test_optics_free_function_validation() raises:
+    var reach: List[Float64] = [INF, 1.0, 1.0, 2.0]
+    var core: List[Float64] = [1.0, 1.0, 1.0, 2.0]
+    var pred: List[Int] = [-1, 0, 0, 1]
+    var ordering: List[Int] = [0, 1, 2, 3]
+    var short_f: List[Float64] = [INF, 1.0, 1.0]
+    var short_i: List[Int] = [0, 1, 2]
+
+    _ = cluster_optics_dbscan(reach, core, ordering, 0.0)
+    with assert_raises(contains="DimensionMismatchError"):
+        _ = cluster_optics_dbscan(short_f, core, ordering, 1.0)
+    with assert_raises(contains="DimensionMismatchError"):
+        _ = cluster_optics_dbscan(reach, short_f, ordering, 1.0)
+    with assert_raises(contains="DimensionMismatchError"):
+        _ = cluster_optics_dbscan(reach, core, short_i, 1.0)
+    with assert_raises(contains="Parameter 'eps'"):
+        _ = cluster_optics_dbscan(reach, core, ordering, -0.1)
+    with assert_raises(contains="Parameter 'eps'"):
+        _ = cluster_optics_dbscan(reach, core, ordering, nan[DType.float64]())
+    var out_of_range = _i("0 1 2 4")
+    var negative = _i("0 -1 2 3")
+    with assert_raises(contains="Parameter 'ordering'"):
+        _ = cluster_optics_dbscan(reach, core, out_of_range, 1.0)
+    with assert_raises(contains="Parameter 'ordering'"):
+        _ = cluster_optics_dbscan(reach, core, negative, 1.0)
+
+    _ = cluster_optics_xi(reach, pred, ordering, 4, min_cluster_size=4, xi=1.0)
+    with assert_raises(contains="DimensionMismatchError"):
+        _ = cluster_optics_xi(short_f, pred, ordering, 2)
+    with assert_raises(contains="DimensionMismatchError"):
+        _ = cluster_optics_xi(reach, short_i, ordering, 2)
+    with assert_raises(contains="DimensionMismatchError"):
+        _ = cluster_optics_xi(reach, pred, short_i, 2)
+    with assert_raises(contains="Parameter 'min_samples'"):
+        _ = cluster_optics_xi(reach, pred, ordering, 1)
+    with assert_raises(contains="Parameter 'min_samples'"):
+        _ = cluster_optics_xi(reach, pred, ordering, 5)
+    with assert_raises(contains="Parameter 'min_cluster_size'"):
+        _ = cluster_optics_xi(reach, pred, ordering, 2, min_cluster_size=1)
+    with assert_raises(contains="Parameter 'min_cluster_size'"):
+        _ = cluster_optics_xi(reach, pred, ordering, 2, min_cluster_size=5)
+    with assert_raises(contains="Parameter 'xi'"):
+        _ = cluster_optics_xi(reach, pred, ordering, 2, xi=-0.1)
+    with assert_raises(contains="Parameter 'xi'"):
+        _ = cluster_optics_xi(reach, pred, ordering, 2, xi=1.5)
+    with assert_raises(contains="Parameter 'xi'"):
+        _ = cluster_optics_xi(reach, pred, ordering, 2, xi=nan[DType.float64]())
+    with assert_raises(contains="Parameter 'ordering'"):
+        _ = cluster_optics_xi(reach, pred, out_of_range, 2)
+    with assert_raises(contains="Parameter 'ordering'"):
+        _ = cluster_optics_xi(reach, pred, negative, 2)
+
+
+def _assert_state_unchanged(
+    model: OPTICS[DType.float64],
+    labels: List[Int],
+    hier: List[List[Int]],
+    n_clusters: Int,
+) raises:
+    assert_true(model.is_fitted)
+    assert_equal(model.n_features_in_, 2)
+    assert_equal(model.n_clusters_, n_clusters)
+    _assert_graph(
+        model,
+        _nested_ordering(),
+        _nested_reach(),
+        _nested_core(),
+        _nested_pred(),
+        F64_TOL,
+    )
+    _assert_ints(model.labels_, labels, "labels_ after failed fit")
+    _assert_hier(model.cluster_hierarchy_, hier)
+
+
+def test_optics_failed_refit_preserves_state() raises:
+    # min_cluster_size=20 fits n=24 but not n=11. Each failing refit below
+    # (size check, NaN input, min_samples > n, a hyperparameter field set to
+    # an invalid value after construction) must leave the first fit intact.
+    var opt = OPTICS(min_samples=3, min_cluster_size=20)
+    opt.fit(_nested())
+    var labels = opt.labels_.copy()
+    var hier = opt.cluster_hierarchy_.copy()
+    var n_clusters = opt.n_clusters_
+
+    with assert_raises(contains="Parameter 'min_cluster_size'"):
+        opt.fit(_small())
+    _assert_state_unchanged(opt, labels, hier, n_clusters)
+
+    var X_nan = Matrix[DType.float64](4, 5, 0)
+    X_nan[3, 4] = nan[DType.float64]()
+    with assert_raises(contains="NaN"):
+        opt.fit(X_nan)
+    _assert_state_unchanged(opt, labels, hier, n_clusters)
+
+    with assert_raises(contains="Parameter 'min_samples'"):
+        opt.fit(Matrix[DType.float64](2, 4, 0))
+    _assert_state_unchanged(opt, labels, hier, n_clusters)
+
+    # Fields are public, so fit re-validates them.
+    opt.xi = 2.0
+    with assert_raises(contains="Parameter 'xi'"):
+        opt.fit(_nested())
+    _assert_state_unchanged(opt, labels, hier, n_clusters)
+    opt.xi = 0.05
+    opt.min_samples = 1
+    with assert_raises(contains="Parameter 'min_samples'"):
+        opt.fit(_nested())
+    _assert_state_unchanged(opt, labels, hier, n_clusters)
+
+    # The preserved model still predicts in its original 2-D space.
+    _ = opt.predict(_mat(1, 2, [0.0, 0.0]))
+
+
 def main() raises:
     TestSuite.discover_tests[__functions_in_module()]().run()
