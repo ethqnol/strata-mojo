@@ -44,11 +44,11 @@ struct KModes[compute_dtype: DType = DType.float64](
     d_H(x, \\mu) = \\sum_{j=1}^{D} \\mathbb{I}(x_j \\neq \\mu_j)
     $$
 
-    Features are losslessly encoded into contiguous ``Int64`` category codes
+    Features are losslessly encoded into contiguous `Int64` category codes
     paired with per-feature sorted lookup tables so centroids are updated by
     exact discrete mode selection and decoded without floating-point or integer
     casting precision loss. Supports both floating-point and integer dtypes for
-    ``compute_dtype``.
+    `compute_dtype`.
 
     Parameters:
         compute_dtype: Storage dtype for category tables and decoded centroids.
@@ -56,12 +56,12 @@ struct KModes[compute_dtype: DType = DType.float64](
 
     Args:
         n_clusters: Number of clusters to form ($K > 0$). Default 8.
-        init: Centroid initialization method (``'cao'``, ``'huang'``, or
-            ``'random'``). Default ``'cao'``.
-        n_init: Number of random restarts when ``init`` is ``'huang'`` or
-            ``'random'`` (``'cao'`` is deterministic and runs once). Default 10.
+        init: Centroid initialization method (`'cao'`, `'huang'`, or
+            `'random'`). Default `'cao'`.
+        n_init: Number of random restarts when `init` is `'huang'` or
+            `'random'` (`'cao'` is deterministic and runs once). Default 10.
         max_iter: Maximum number of mode-update iterations per run. Default 100.
-        random_state: PRNG seed for ``'huang'`` and ``'random'`` initializations.
+        random_state: PRNG seed for `'huang'` and `'random'` initializations.
             Default 42.
 
     Attributes:
@@ -78,7 +78,7 @@ struct KModes[compute_dtype: DType = DType.float64](
         InvalidParameterError: If hyperparameters are invalid or data contains
             NaN/Inf.
         DataConversionError: If input values cannot be losslessly represented in
-            ``compute_dtype``.
+            `compute_dtype`.
         DimensionMismatchError: If feature dimensions do not match or input is
             empty.
         NotFittedError: If inference methods are called before fitting.
@@ -378,13 +378,13 @@ struct KModes[compute_dtype: DType = DType.float64](
     ](self, X: Matrix[in_dtype]) raises -> Matrix[DType.int64]:
         """Encode categorical matrix X into integer codes using fitted categories.
 
-        Unseen categories are encoded as ``-1``.
+        Unseen categories are encoded as `-1`.
 
         Args:
             X: Input categorical matrix of shape $(N, D)$.
 
         Returns:
-            Matrix[DType.int64]: Integer-encoded feature matrix of shape $(N, D)$.
+            Integer-encoded feature matrix of shape $(N, D)$.
 
         Raises:
             NotFittedError: If the estimator is not fitted.
@@ -407,7 +407,7 @@ struct KModes[compute_dtype: DType = DType.float64](
             encoded: Encoded matrix of shape $(M, D)$ with non-negative codes.
 
         Returns:
-            Matrix[Self.compute_dtype]: Decoded categorical matrix of shape $(M, D)$.
+            Decoded categorical matrix of shape $(M, D)$.
 
         Raises:
             NotFittedError: If the estimator is not fitted.
@@ -425,7 +425,7 @@ struct KModes[compute_dtype: DType = DType.float64](
             X: Input categorical matrix of shape $(N, D)$.
 
         Returns:
-            List[Int]: Cluster label for each sample of length $N$.
+            Cluster label for each sample of length $N$.
 
         Raises:
             NotFittedError: If the estimator is not fitted.
@@ -460,7 +460,7 @@ struct KModes[compute_dtype: DType = DType.float64](
             X: Input categorical matrix of shape $(N, D)$.
 
         Returns:
-            List[Int]: Cluster labels for X of length $N$.
+            Cluster labels for X of length $N$.
 
         Raises:
             InvalidParameterError: If hyperparameters are invalid or X has
@@ -480,7 +480,7 @@ struct KModes[compute_dtype: DType = DType.float64](
             X: Input categorical matrix of shape $(N, D)$.
 
         Returns:
-            Matrix[DType.float64]: Hamming distance matrix of shape $(N, K)$.
+            Hamming distance matrix of shape $(N, K)$.
 
         Raises:
             NotFittedError: If the estimator is not fitted.
@@ -503,7 +503,7 @@ struct KModes[compute_dtype: DType = DType.float64](
             X: Input categorical matrix of shape $(N, D)$.
 
         Returns:
-            Matrix[DType.float64]: Hamming distance matrix of shape $(N, K)$.
+            Hamming distance matrix of shape $(N, K)$.
 
         Raises:
             InvalidParameterError: If hyperparameters are invalid or X has
@@ -521,7 +521,7 @@ struct KModes[compute_dtype: DType = DType.float64](
             X: Input categorical matrix of shape $(N, D)$.
 
         Returns:
-            Float64: Negated total Hamming dissimilarity ``-cost``.
+            Negated total Hamming dissimilarity `-cost`.
 
         Raises:
             NotFittedError: If the estimator is not fitted.
