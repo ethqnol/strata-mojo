@@ -1,6 +1,6 @@
 from std.math import sqrt
 from std.memory import unsafe_memcpy
-from std.sys.info import simd_width_of
+from ._simd import _simd_width_of
 from std.python import PythonObject
 from .types import ArrayLike
 from .view import MatrixView
@@ -183,7 +183,9 @@ struct Matrix[dtype: DType = DType.float64](
                 count=total,
             )
         else:
-            comptime simd_w = simd_width_of[Self.dtype]()
+            comptime simd_w = min(
+                _simd_width_of[Self.dtype](), _simd_width_of[target_dtype]()
+            )
             var i = 0
             while i + simd_w <= total:
                 var v = src_ptr.unsafe_offset(i).unsafe_load[width=simd_w]()
@@ -308,7 +310,7 @@ struct Matrix[dtype: DType = DType.float64](
         var a_ptr = self.data.unsafe_ptr()
         var b_ptr = other.data.unsafe_ptr()
         var c_ptr = res.data.unsafe_ptr()
-        comptime simd_w = simd_width_of[Self.dtype]()
+        comptime simd_w = _simd_width_of[Self.dtype]()
         var i = 0
         while i + simd_w <= total:
             var va = a_ptr.unsafe_offset(i).unsafe_load[width=simd_w]()
@@ -343,7 +345,7 @@ struct Matrix[dtype: DType = DType.float64](
         var a_ptr = self.data.unsafe_ptr()
         var b_ptr = other.data.unsafe_ptr()
         var c_ptr = res.data.unsafe_ptr()
-        comptime simd_w = simd_width_of[Self.dtype]()
+        comptime simd_w = _simd_width_of[Self.dtype]()
         var i = 0
         while i + simd_w <= total:
             var va = a_ptr.unsafe_offset(i).unsafe_load[width=simd_w]()
@@ -378,7 +380,7 @@ struct Matrix[dtype: DType = DType.float64](
         var a_ptr = self.data.unsafe_ptr()
         var b_ptr = other.data.unsafe_ptr()
         var c_ptr = res.data.unsafe_ptr()
-        comptime simd_w = simd_width_of[Self.dtype]()
+        comptime simd_w = _simd_width_of[Self.dtype]()
         var i = 0
         while i + simd_w <= total:
             var va = a_ptr.unsafe_offset(i).unsafe_load[width=simd_w]()
@@ -402,7 +404,7 @@ struct Matrix[dtype: DType = DType.float64](
 
         var a_ptr = self.data.unsafe_ptr()
         var c_ptr = res.data.unsafe_ptr()
-        comptime simd_w = simd_width_of[Self.dtype]()
+        comptime simd_w = _simd_width_of[Self.dtype]()
         var s_vec = SIMD[Self.dtype, simd_w](scalar)
         var i = 0
         while i + simd_w <= total:
@@ -429,7 +431,7 @@ struct Matrix[dtype: DType = DType.float64](
 
         var a_ptr = self.data.unsafe_ptr()
         var c_ptr = res.data.unsafe_ptr()
-        comptime simd_w = simd_width_of[Self.dtype]()
+        comptime simd_w = _simd_width_of[Self.dtype]()
         var s_vec = SIMD[Self.dtype, simd_w](scalar)
         var i = 0
         while i + simd_w <= total:
@@ -452,7 +454,7 @@ struct Matrix[dtype: DType = DType.float64](
 
         var a_ptr = self.data.unsafe_ptr()
         var c_ptr = res.data.unsafe_ptr()
-        comptime simd_w = simd_width_of[Self.dtype]()
+        comptime simd_w = _simd_width_of[Self.dtype]()
         var i = 0
         while i + simd_w <= total:
             var va = a_ptr.unsafe_offset(i).unsafe_load[width=simd_w]()
@@ -492,7 +494,7 @@ struct Matrix[dtype: DType = DType.float64](
         var acc_ptr = acc.unsafe_ptr()
         var src_ptr = self.data.unsafe_ptr()
 
-        comptime simd_w = simd_width_of[DType.float64]()
+        comptime simd_w = _simd_width_of[DType.float64]()
         for r in range(rows):
             var row_off = r * cols
             var c = 0
@@ -550,7 +552,7 @@ struct Matrix[dtype: DType = DType.float64](
         var acc_ptr = acc.unsafe_ptr()
         var src_ptr = self.data.unsafe_ptr()
 
-        comptime simd_w = simd_width_of[DType.float64]()
+        comptime simd_w = _simd_width_of[DType.float64]()
         for r in range(rows):
             var row_off = r * cols
             var c = 0

@@ -1,5 +1,5 @@
 from std.math import sqrt, floor
-from std.sys.info import simd_width_of
+from ..core._simd import _simd_width_of
 from ..base.estimator import Transformer
 from ..core.matrix import Matrix
 from ..core.dataset import Dataset
@@ -161,7 +161,7 @@ struct StandardScaler[compute_dtype: DType = DType.float64](
             shift_factor.append(m)
 
         comptime if in_dtype == Self.compute_dtype:
-            comptime simd_w = simd_width_of[in_dtype]()
+            comptime simd_w = _simd_width_of[in_dtype]()
             var x_ptr = X.data.unsafe_ptr()
             var res_ptr = res.data.unsafe_ptr()
             var scale_ptr = scale_factor.unsafe_ptr()
@@ -435,7 +435,7 @@ struct MinMaxScaler[compute_dtype: DType = DType.float64](
         var n_cols = X.cols
 
         comptime if in_dtype == Self.compute_dtype:
-            comptime simd_w = simd_width_of[in_dtype]()
+            comptime simd_w = _simd_width_of[in_dtype]()
             var x_ptr = X.data.unsafe_ptr()
             var res_ptr = res.data.unsafe_ptr()
             var scale_ptr = self.scale_.unsafe_ptr()
@@ -806,7 +806,7 @@ struct RobustScaler[compute_dtype: DType = DType.float64](
             shift_factor.append(m)
 
         comptime if in_dtype == Self.compute_dtype:
-            comptime simd_w = simd_width_of[in_dtype]()
+            comptime simd_w = _simd_width_of[in_dtype]()
             var x_ptr = X.data.unsafe_ptr()
             var res_ptr = res.data.unsafe_ptr()
             var scale_ptr = scale_factor.unsafe_ptr()

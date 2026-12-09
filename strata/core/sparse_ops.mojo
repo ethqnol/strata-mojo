@@ -1,4 +1,4 @@
-from std.sys.info import simd_width_of
+from ._simd import _simd_width_of
 from .matrix import Matrix
 from .csr_matrix import CSRMatrix
 from ..exceptions.errors import DimensionMismatchError
@@ -135,7 +135,7 @@ def spmm[
     if M == 0 or N == 0 or A.cols == 0:
         return C^
 
-    comptime simd_w = simd_width_of[dtype]()
+    comptime simd_w = _simd_width_of[dtype]()
     var a_indptr = A.indptr.unsafe_ptr()
     var a_indices = A.indices.unsafe_ptr()
     var a_data = A.data.unsafe_ptr()

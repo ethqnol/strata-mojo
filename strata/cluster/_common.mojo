@@ -1,5 +1,5 @@
 from std.math import sqrt
-from std.sys.info import simd_width_of
+from ..core._simd import _simd_width_of
 from ..core.matrix import Matrix
 from ..utils.random import PRNG, permutation
 from ..exceptions.errors import InvalidParameterError, DimensionMismatchError
@@ -9,7 +9,7 @@ def _squared_euclidean_distance[
     dtype: DType
 ](X: Matrix[dtype], row_x: Int, C: Matrix[dtype], row_c: Int,) -> Scalar[dtype]:
     var d = X.cols
-    comptime simd_w = simd_width_of[dtype]()
+    comptime simd_w = _simd_width_of[dtype]()
     var x_ptr = X.data.unsafe_ptr()
     var c_ptr = C.data.unsafe_ptr()
     var x_offset = row_x * d
