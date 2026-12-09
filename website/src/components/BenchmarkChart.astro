@@ -1,0 +1,373 @@
+---
+const benchmarks = [
+  {
+    name: 'GaussianNB',
+    phase: 'fit',
+    strata: '318.5 µs',
+    sklearn: '3.23 ms',
+    speedup: 10.13,
+    parity: 'Accuracy 1.0000 (Exact)',
+  },
+  {
+    name: 'MultinomialNB',
+    phase: 'fit',
+    strata: '217.2 µs',
+    sklearn: '1.62 ms',
+    speedup: 7.47,
+    parity: 'Accuracy 1.0000 (Exact)',
+  },
+  {
+    name: 'LinearRegression',
+    phase: 'predict',
+    strata: '25.1 µs',
+    sklearn: '141.3 µs',
+    speedup: 5.63,
+    parity: 'R² = 1.0000 (Exact)',
+  },
+  {
+    name: 'MinMaxScaler',
+    phase: 'transform',
+    strata: '539.9 µs',
+    sklearn: '2.28 ms',
+    speedup: 4.23,
+    parity: 'Norm 731.4 (Exact)',
+  },
+  {
+    name: 'DecisionTreeClassifier',
+    phase: 'predict',
+    strata: '57.5 µs',
+    sklearn: '181.7 µs',
+    speedup: 3.16,
+    parity: 'Accuracy 1.0000 (Exact)',
+  },
+  {
+    name: 'Sparse_SpMM (2k×64)',
+    phase: 'matmul',
+    strata: '237.3 µs',
+    sklearn: '440.0 µs',
+    speedup: 1.85,
+    parity: 'Norm 10,582 (Exact)',
+  },
+  {
+    name: 'PCA',
+    phase: 'fit',
+    strata: '294.6 µs',
+    sklearn: '525.9 µs',
+    speedup: 1.79,
+    parity: 'Var Ratio 0.9770 (Exact)',
+  },
+];
+
+const MAX_SPEEDUP = 10.5;
+---
+
+<div class="strata-chart-card" id="strata-bench-chart" data-mode="speedup">
+  <div class="strata-chart-head">
+    <div class="strata-chart-legend" aria-label="Chart legend">
+      <span class="strata-legend-item">
+        <span class="strata-legend-swatch strata-swatch-strata" aria-hidden="true"></span>
+        <span>Strata</span>
+      </span>
+      <span class="strata-legend-item strata-legend-baseline">
+        <span class="strata-legend-swatch strata-swatch-sklearn" aria-hidden="true"></span>
+        <span>scikit-learn baseline</span>
+      </span>
+    </div>
+
+    <div class="strata-chart-toggle" role="group" aria-label="Chart metric">
+      <button
+        type="button"
+        class="strata-toggle-btn"
+        data-mode-btn="speedup"
+        aria-pressed="true"
+      >
+        Speedup
+      </button>
+      <button
+        type="button"
+        class="strata-toggle-btn"
+        data-mode-btn="runtime"
+        aria-pressed="false"
+      >
+        Relative time
+      </button>
+    </div>
+  </div>
+
+  <div class="strata-chart-axis" aria-hidden="true">
+    <div class="strata-chart-axis-spacer"></div>
+    <div class="strata-chart-axis-track">
+      <div class="strata-chart-ticks strata-chart-ticks-speedup">
+        <span style="left: 9.52%;">1&times;</span>
+        <span style="left: 47.62%;">5&times;</span>
+        <span style="left: 95.24%;">10&times;</span>
+      </div>
+      <div class="strata-chart-ticks strata-chart-ticks-runtime">
+        <span class="is-start">0%</span>
+        <span style="left: 50%;">50%</span>
+        <span class="is-end">100% (scikit-learn)</span>
+      </div>
+    </div>
+    <div class="strata-chart-axis-spacer"></div>
+  </div>
+
+  <div class="strata-chart-rows" role="list">
+    {benchmarks.map((row, index) => {
+      const speedupPct = ((row.speedup / MAX_SPEEDUP) * 100).toFixed(2);
+      const runtimePct = (100 / row.speedup).toFixed(2);
+      const speedupStr = `${row.speedup.toFixed(2)}\u00d7`;
+      return (
+        <div
+          class="strata-chart-row"
+          role="listitem"
+          tabindex="0"
+          style={`--row-index: ${index}; --speedup-pct: ${speedupPct}; --runtime-pct: ${runtimePct};`}
+          data-name={row.name}
+          data-phase={row.phase}
+          data-strata={row.strata}
+          data-sklearn={row.sklearn}
+          data-speedup={row.speedup.toFixed(2)}
+          data-parity={row.parity}
+        >
+          <div class="strata-chart-label">
+            <span class="strata-chart-name">{row.name}</span>
+            <span class="strata-chart-phase">{row.phase}</span>
+          </div>
+
+          <div class="strata-chart-track">
+            <div class="strata-chart-gridlines strata-chart-grid-speedup" aria-hidden="true">
+              <span class="is-baseline" style="left: 9.52%;"></span>
+              <span style="left: 47.62%;"></span>
+              <span style="left: 95.24%;"></span>
+            </div>
+            <div class="strata-chart-gridlines strata-chart-grid-runtime" aria-hidden="true">
+              <span style="left: 50%;"></span>
+              <span class="is-baseline" style="left: 100%;"></span>
+            </div>
+
+            <div class="strata-chart-bars">
+              <div class="strata-chart-bar strata-chart-bar-strata"></div>
+              <div class="strata-chart-bar strata-chart-bar-baseline"></div>
+            </div>
+          </div>
+
+          <div class="strata-chart-metric">
+            <span class="strata-chart-speedup" data-target={row.speedup.toFixed(2)}>
+              {speedupStr}
+            </span>
+            <span class="strata-chart-times">
+              {row.strata} vs {row.sklearn}
+            </span>
+          </div>
+        </div>
+      );
+    })}
+  </div>
+
+  <div class="strata-chart-foot" id="strata-chart-foot" aria-live="polite">
+    <span class="strata-chart-foot-default">
+      Hover or focus a row for exact parity details &middot; All 7 routines verified exact vs. scikit-learn / SciPy
+    </span>
+  </div>
+</div>
+
+<script is:inline>
+  (function () {
+    var card = document.getElementById('strata-bench-chart');
+    if (!card) return;
+
+    var rowsWrap = card.querySelector('.strata-chart-rows');
+    var rows = Array.prototype.slice.call(card.querySelectorAll('.strata-chart-row'));
+    var modeBtns = Array.prototype.slice.call(card.querySelectorAll('[data-mode-btn]'));
+    var foot = document.getElementById('strata-chart-foot');
+    var speedupEls = Array.prototype.slice.call(card.querySelectorAll('.strata-chart-speedup'));
+    var defaultFootText =
+      'Hover or focus a row for exact parity details \u00b7 All 7 routines verified exact vs. scikit-learn / SciPy';
+
+    var prefersReduced =
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    var pinnedRow = null;
+
+    function renderDefaultFoot() {
+      if (!foot) return;
+      foot.replaceChildren();
+      var span = document.createElement('span');
+      span.className = 'strata-chart-foot-default';
+      span.textContent = defaultFootText;
+      foot.appendChild(span);
+    }
+
+    function renderRowFoot(row) {
+      if (!foot || !row) return;
+      var name = row.getAttribute('data-name') || '';
+      var phase = row.getAttribute('data-phase') || '';
+      var strata = row.getAttribute('data-strata') || '';
+      var sklearn = row.getAttribute('data-sklearn') || '';
+      var speedup = row.getAttribute('data-speedup') || '';
+      var parity = row.getAttribute('data-parity') || '';
+
+      foot.replaceChildren();
+
+      var titleEl = document.createElement('strong');
+      titleEl.className = 'strata-chart-foot-title';
+      titleEl.textContent = name + ' (' + phase + ')';
+
+      var sep1 = document.createTextNode(' \u00b7 Strata ' + strata + ' vs scikit-learn ' + sklearn + ' \u00b7 ');
+
+      var multEl = document.createElement('span');
+      multEl.className = 'strata-chart-foot-accent';
+      multEl.textContent = speedup + '\u00d7 faster';
+
+      var sep2 = document.createTextNode(' \u00b7 Parity: ');
+
+      var parityEl = document.createElement('span');
+      parityEl.className = 'strata-chart-foot-parity';
+      parityEl.textContent = parity;
+
+      foot.appendChild(titleEl);
+      foot.appendChild(sep1);
+      foot.appendChild(multEl);
+      foot.appendChild(sep2);
+      foot.appendChild(parityEl);
+    }
+
+    modeBtns.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var mode = btn.getAttribute('data-mode-btn') || 'speedup';
+        card.setAttribute('data-mode', mode);
+        modeBtns.forEach(function (other) {
+          other.setAttribute('aria-pressed', other === btn ? 'true' : 'false');
+        });
+      });
+    });
+
+    rows.forEach(function (row) {
+      row.addEventListener('mouseenter', function () {
+        renderRowFoot(row);
+      });
+
+      row.addEventListener('focus', function () {
+        renderRowFoot(row);
+      });
+
+      row.addEventListener('click', function () {
+        if (pinnedRow === row) {
+          pinnedRow.classList.remove('is-pinned');
+          pinnedRow = null;
+          renderRowFoot(row);
+          return;
+        }
+        if (pinnedRow) {
+          pinnedRow.classList.remove('is-pinned');
+        }
+        pinnedRow = row;
+        pinnedRow.classList.add('is-pinned');
+        renderRowFoot(pinnedRow);
+      });
+
+      row.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Enter' || ev.key === ' ') {
+          ev.preventDefault();
+          row.click();
+        }
+      });
+    });
+
+    if (rowsWrap) {
+      rowsWrap.addEventListener('mouseleave', function () {
+        if (pinnedRow) {
+          renderRowFoot(pinnedRow);
+        } else {
+          renderDefaultFoot();
+        }
+      });
+    }
+
+    card.addEventListener('focusout', function (ev) {
+      if (ev.relatedTarget && card.contains(ev.relatedTarget)) return;
+      if (pinnedRow) {
+        renderRowFoot(pinnedRow);
+      } else {
+        renderDefaultFoot();
+      }
+    });
+
+    function runEntranceAnimation() {
+      var duration = 650;
+      var stagger = 55;
+      var targets = speedupEls.map(function (el, idx) {
+        var val = parseFloat(el.getAttribute('data-target') || '1');
+        return { el: el, target: isNaN(val) ? 1 : val, delay: idx * stagger };
+      });
+
+      void card.offsetWidth;
+      card.classList.remove('is-anim-init');
+      card.classList.add('is-animated');
+
+      var start = null;
+      function tick(now) {
+        if (start === null) start = now;
+        var elapsed = now - start;
+        var anyPending = false;
+
+        for (var i = 0; i < targets.length; i++) {
+          var item = targets[i];
+          var localElapsed = elapsed - item.delay;
+          if (localElapsed <= 0) {
+            item.el.textContent = '1.00\u00d7';
+            anyPending = true;
+            continue;
+          }
+          var progress = Math.min(1, localElapsed / duration);
+          var eased = 1 - Math.pow(1 - progress, 3);
+          var current = 1 + (item.target - 1) * eased;
+          item.el.textContent = current.toFixed(2) + '\u00d7';
+          if (progress < 1) {
+            anyPending = true;
+          }
+        }
+
+        if (anyPending) {
+          window.requestAnimationFrame(tick);
+        } else {
+          for (var j = 0; j < targets.length; j++) {
+            targets[j].el.textContent = targets[j].target.toFixed(2) + '\u00d7';
+          }
+        }
+      }
+
+      window.requestAnimationFrame(tick);
+
+      window.setTimeout(function () {
+        card.classList.add('is-settled');
+      }, 1150);
+    }
+
+    if (prefersReduced || typeof window.IntersectionObserver !== 'function') {
+      card.classList.add('is-animated', 'is-settled');
+      return;
+    }
+
+    card.classList.add('is-anim-init');
+    speedupEls.forEach(function (el) {
+      el.textContent = '1.00\u00d7';
+    });
+
+    var observer = new IntersectionObserver(
+      function (entries) {
+        for (var i = 0; i < entries.length; i++) {
+          if (entries[i].isIntersecting) {
+            observer.disconnect();
+            runEntranceAnimation();
+            break;
+          }
+        }
+      },
+      { threshold: 0.15 }
+    );
+
+    observer.observe(card);
+  })();
+</script>

@@ -1,6 +1,7 @@
 ---
 import { Code, TabItem, Tabs } from '@astrojs/starlight/components';
 import siteMeta from '../data/site-meta.json';
+import BenchmarkChart from './BenchmarkChart.astro';
 
 const pipelineSnippet = `from strata.core import Matrix
 from strata.base import PipelineClassifier
@@ -40,16 +41,6 @@ var restored = load[Ridge[DType.float64]](
     "ridge.strata"
 )
 var preds = restored.predict(X_test)`;
-
-const benchmarkRows = [
-  { name: 'GaussianNB', phase: 'fit', strata: '318.5 µs', sklearn: '3.23 ms', speedup: '10.13×', parity: 'Accuracy 1.0000 (Exact)' },
-  { name: 'MultinomialNB', phase: 'fit', strata: '217.2 µs', sklearn: '1.62 ms', speedup: '7.47×', parity: 'Accuracy 1.0000 (Exact)' },
-  { name: 'LinearRegression', phase: 'predict', strata: '25.1 µs', sklearn: '141.3 µs', speedup: '5.63×', parity: 'R² = 1.0000 (Exact)' },
-  { name: 'MinMaxScaler', phase: 'transform', strata: '539.9 µs', sklearn: '2.28 ms', speedup: '4.23×', parity: 'Norm 731.4 (Exact)' },
-  { name: 'DecisionTreeClassifier', phase: 'predict', strata: '57.5 µs', sklearn: '181.7 µs', speedup: '3.16×', parity: 'Accuracy 1.0000 (Exact)' },
-  { name: 'Sparse_SpMM (2k×64)', phase: 'matmul', strata: '237.3 µs', sklearn: '440.0 µs', speedup: '1.85×', parity: 'Norm 10,582 (Exact)' },
-  { name: 'PCA', phase: 'fit', strata: '294.6 µs', sklearn: '525.9 µs', speedup: '1.79×', parity: 'Var Ratio 0.9770 (Exact)' },
-];
 ---
 
 <div class="strata-home not-content">
@@ -130,32 +121,7 @@ const benchmarkRows = [
       <strong>45 faster</strong> and <strong>5 at parity</strong> in Strata (<strong>1.31&times;</strong> overall geometric mean; <strong>1.00&times;</strong> fit geomean; <strong>1.83&times;</strong> inference geomean across 26/31 phases vs. scikit-learn &amp; SciPy).
     </p>
 
-    <div class="strata-table-wrap">
-      <table class="strata-bench-table">
-        <thead>
-          <tr>
-            <th>Routine</th>
-            <th>Phase</th>
-            <th>Strata</th>
-            <th>scikit-learn</th>
-            <th>Speedup</th>
-            <th>Parity</th>
-          </tr>
-        </thead>
-        <tbody>
-          {benchmarkRows.map((row) => (
-            <tr>
-              <td class="strata-num">{row.name}</td>
-              <td>{row.phase}</td>
-              <td class="strata-num">{row.strata}</td>
-              <td class="strata-num">{row.sklearn}</td>
-              <td class="strata-speedup">{row.speedup}</td>
-              <td>{row.parity}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <BenchmarkChart />
   </section>
 
   <section aria-label="Architecture and design">
