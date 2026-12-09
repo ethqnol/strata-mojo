@@ -1,6 +1,7 @@
 from ..core.matrix import Matrix
 from ..core.linalg import (
     gemm,
+    syrk,
     dense_dot_vec,
     qr,
     lstsq,
@@ -161,18 +162,15 @@ struct LinearRegression[
             return lstsq(X, y)
         elif self.solver == "qr":
             var qr_res = qr(X)
-            var Qt = qr_res.Q.transpose()
-            var Qt_y = dense_dot_vec(Qt, y)
+            var Qt_y = dense_dot_vec(qr_res.Q, y, trans_a=True)
             return solve(qr_res.R, Qt_y)
         elif self.solver == "cholesky":
-            var Xt = X.transpose()
-            var XtX = gemm(Xt, X)
-            var Xty = dense_dot_vec(Xt, y)
+            var XtX = syrk(X, trans=True)
+            var Xty = dense_dot_vec(X, y, trans_a=True)
             return solve_cholesky(XtX, Xty)
         elif self.solver == "solve" or self.solver == "lu":
-            var Xt = X.transpose()
-            var XtX = gemm(Xt, X)
-            var Xty = dense_dot_vec(Xt, y)
+            var XtX = syrk(X, trans=True)
+            var Xty = dense_dot_vec(X, y, trans_a=True)
             return solve(XtX, Xty)
         else:
             raise InvalidParameterError.error(
@@ -208,11 +206,10 @@ struct LinearRegression[
             )
 
         comptime if feat_dtype == Self.compute_dtype:
-            var coef_copy = List[Scalar[feat_dtype]](capacity=len(self.coef_))
-            for i in range(len(self.coef_)):
-                coef_copy.append(Scalar[feat_dtype](self.coef_[i]))
             return dense_dot_vec[feat_dtype](
-                X, coef_copy, bias=Scalar[feat_dtype](self.intercept_)
+                X,
+                rebind[List[Scalar[feat_dtype]]](self.coef_),
+                bias=Scalar[feat_dtype](self.intercept_),
             )
         else:
             var X_comp = X.cast[Self.compute_dtype]()

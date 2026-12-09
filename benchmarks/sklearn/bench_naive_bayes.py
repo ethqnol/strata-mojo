@@ -1,99 +1,28 @@
-import sys
 import json
+from pathlib import Path
+import sys
 import time
-import math
-import numpy as np
-import scipy.sparse as sp
+from sklearn.metrics import accuracy_score
 from sklearn.naive_bayes import (
-    GaussianNB,
-    MultinomialNB,
     BernoulliNB,
     ComplementNB,
+    GaussianNB,
+    MultinomialNB,
 )
-from sklearn.metrics import accuracy_score
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from bench_utils import (
+    compute_stats,
+    load_csr_f64,
+    load_matrix_f64,
+    load_vector_i32,
+    make_synthetic_classification,
+    make_synthetic_counts,
+    make_synthetic_sparse_counts,
+)
 
 
-def compute_stats(benchmark, phase, samples, features, times_ns, metric_name="none", metric_val=0.0):
-    n = len(times_ns)
-    ms_list = [t / 1_000_000.0 for t in times_ns]
-    mean_ms = sum(ms_list) / n
-    min_ms = min(ms_list)
-    max_ms = max(ms_list)
-    sorted_ms = sorted(ms_list)
-    if n % 2 == 1:
-        median_ms = sorted_ms[n // 2]
-    else:
-        median_ms = (sorted_ms[n // 2 - 1] + sorted_ms[n // 2]) / 2.0
-
-    sum_sq_diff = sum((x - mean_ms) ** 2 for x in ms_list)
-    std_ms = math.sqrt(sum_sq_diff / n)
-    throughput = (samples / median_ms) * 1000.0 if median_ms > 0 else 0.0
-
-    return {
-        "benchmark": benchmark,
-        "phase": phase,
-        "samples": samples,
-        "features": features,
-        "median_ms": median_ms,
-        "mean_ms": mean_ms,
-        "min_ms": min_ms,
-        "max_ms": max_ms,
-        "std_ms": std_ms,
-        "throughput_samples_per_sec": throughput,
-        "metric_name": metric_name,
-        "metric_val": metric_val,
-        "iterations": n,
-    }
-
-
-def make_synthetic_classification(n_samples, n_features, n_classes=2, seed=42):
-    rng = np.random.RandomState(seed)
-    centroids = np.zeros((n_classes, n_features), dtype=np.float64)
-    for c in range(n_classes):
-        centroids[c] = (c * 3.0) + (rng.randint(-100, 100, size=n_features)) / 100.0
-
-    X = np.zeros((n_samples, n_features), dtype=np.float64)
-    y = np.zeros(n_samples, dtype=np.int32)
-    for i in range(n_samples):
-        c = i % n_classes
-        y[i] = c
-        offset = (rng.randint(-1000, 1000, size=n_features)) / 1000.0
-        X[i] = centroids[c] + offset
-
-    return np.ascontiguousarray(X, dtype=np.float64), np.ascontiguousarray(y, dtype=np.int32)
-
-
-def make_synthetic_counts(n_samples, n_features, n_classes=2, seed=42):
-    rng = np.random.RandomState(seed)
-    X = np.zeros((n_samples, n_features), dtype=np.float64)
-    y = np.zeros(n_samples, dtype=np.int32)
-    for i in range(n_samples):
-        c = i % n_classes
-        y[i] = c
-        for j in range(n_features):
-            base_rate = 5 if (j % n_classes) == c else 1
-            X[i, j] = float(rng.randint(0, base_rate * 3 + 1))
-    return np.ascontiguousarray(X, dtype=np.float64), np.ascontiguousarray(y, dtype=np.int32)
-
-
-def make_synthetic_sparse(rows, cols, nnz_per_row=10, seed=42):
-    rng = np.random.RandomState(seed)
-    data = []
-    indices = []
-    indptr = [0]
-    for _ in range(rows):
-        for _ in range(nnz_per_row):
-            c = rng.randint(0, cols)
-            val = float(rng.randint(1, 10))
-            data.append(val)
-            indices.append(c)
-        indptr.append(len(data))
-    return sp.csr_matrix((data, indices, indptr), shape=(rows, cols), dtype=np.float64)
-
-
-def run_gaussian_nb(samples, features, warmups, iters):
-    X, y = make_synthetic_classification(samples, features, n_classes=3, seed=42)
-
+def run_gaussian_nb(X, y, warmups, iters):
     for _ in range(warmups):
         gnb = GaussianNB()
         gnb.fit(X, y)
@@ -116,13 +45,11 @@ def run_gaussian_nb(samples, features, warmups, iters):
 
         last_acc = float(accuracy_score(y, preds))
 
-    print(json.dumps(compute_stats("GaussianNB", "fit", samples, features, fit_times, "accuracy", last_acc)))
-    print(json.dumps(compute_stats("GaussianNB", "predict", samples, features, pred_times, "accuracy", last_acc)))
+    print(json.dumps(compute_stats("GaussianNB", "fit", X.shape[0], X.shape[1], fit_times, "accuracy", last_acc)))
+    print(json.dumps(compute_stats("GaussianNB", "predict", X.shape[0], X.shape[1], pred_times, "accuracy", last_acc)))
 
 
-def run_multinomial_nb(samples, features, warmups, iters):
-    X, y = make_synthetic_counts(samples, features, n_classes=3, seed=42)
-
+def run_multinomial_nb(X, y, warmups, iters):
     for _ in range(warmups):
         mnb = MultinomialNB()
         mnb.fit(X, y)
@@ -145,15 +72,11 @@ def run_multinomial_nb(samples, features, warmups, iters):
 
         last_acc = float(accuracy_score(y, preds))
 
-    print(json.dumps(compute_stats("MultinomialNB", "fit", samples, features, fit_times, "accuracy", last_acc)))
-    print(json.dumps(compute_stats("MultinomialNB", "predict", samples, features, pred_times, "accuracy", last_acc)))
+    print(json.dumps(compute_stats("MultinomialNB", "fit", X.shape[0], X.shape[1], fit_times, "accuracy", last_acc)))
+    print(json.dumps(compute_stats("MultinomialNB", "predict", X.shape[0], X.shape[1], pred_times, "accuracy", last_acc)))
 
 
-def run_multinomial_nb_csr(samples, features, warmups, iters):
-    nnz = features // 4 if features >= 4 else 2
-    X_csr = make_synthetic_sparse(samples, features, nnz_per_row=nnz, seed=42)
-    _, y = make_synthetic_counts(samples, features, n_classes=3, seed=42)
-
+def run_multinomial_nb_csr(X_csr, y, warmups, iters):
     for _ in range(warmups):
         mnb = MultinomialNB()
         mnb.fit(X_csr, y)
@@ -176,13 +99,11 @@ def run_multinomial_nb_csr(samples, features, warmups, iters):
 
         last_acc = float(accuracy_score(y, preds))
 
-    print(json.dumps(compute_stats("MultinomialNB_CSR", "fit", samples, features, fit_times, "accuracy", last_acc)))
-    print(json.dumps(compute_stats("MultinomialNB_CSR", "predict", samples, features, pred_times, "accuracy", last_acc)))
+    print(json.dumps(compute_stats("MultinomialNB_CSR", "fit", X_csr.shape[0], X_csr.shape[1], fit_times, "accuracy", last_acc)))
+    print(json.dumps(compute_stats("MultinomialNB_CSR", "predict", X_csr.shape[0], X_csr.shape[1], pred_times, "accuracy", last_acc)))
 
 
-def run_bernoulli_nb(samples, features, warmups, iters):
-    X, y = make_synthetic_counts(samples, features, n_classes=3, seed=42)
-
+def run_bernoulli_nb(X, y, warmups, iters):
     for _ in range(warmups):
         bnb = BernoulliNB(binarize=2.0)
         bnb.fit(X, y)
@@ -205,13 +126,11 @@ def run_bernoulli_nb(samples, features, warmups, iters):
 
         last_acc = float(accuracy_score(y, preds))
 
-    print(json.dumps(compute_stats("BernoulliNB", "fit", samples, features, fit_times, "accuracy", last_acc)))
-    print(json.dumps(compute_stats("BernoulliNB", "predict", samples, features, pred_times, "accuracy", last_acc)))
+    print(json.dumps(compute_stats("BernoulliNB", "fit", X.shape[0], X.shape[1], fit_times, "accuracy", last_acc)))
+    print(json.dumps(compute_stats("BernoulliNB", "predict", X.shape[0], X.shape[1], pred_times, "accuracy", last_acc)))
 
 
-def run_complement_nb(samples, features, warmups, iters):
-    X, y = make_synthetic_counts(samples, features, n_classes=3, seed=42)
-
+def run_complement_nb(X, y, warmups, iters):
     for _ in range(warmups):
         cnb = ComplementNB(norm=True)
         cnb.fit(X, y)
@@ -234,8 +153,8 @@ def run_complement_nb(samples, features, warmups, iters):
 
         last_acc = float(accuracy_score(y, preds))
 
-    print(json.dumps(compute_stats("ComplementNB", "fit", samples, features, fit_times, "accuracy", last_acc)))
-    print(json.dumps(compute_stats("ComplementNB", "predict", samples, features, pred_times, "accuracy", last_acc)))
+    print(json.dumps(compute_stats("ComplementNB", "fit", X.shape[0], X.shape[1], fit_times, "accuracy", last_acc)))
+    print(json.dumps(compute_stats("ComplementNB", "predict", X.shape[0], X.shape[1], pred_times, "accuracy", last_acc)))
 
 
 def main():
@@ -243,12 +162,27 @@ def main():
     features = int(sys.argv[2]) if len(sys.argv) > 2 else 30
     warmups = int(sys.argv[3]) if len(sys.argv) > 3 else 2
     iters = int(sys.argv[4]) if len(sys.argv) > 4 else 5
+    data_dir = sys.argv[5] if len(sys.argv) > 5 else ""
 
-    run_gaussian_nb(samples, features, warmups, iters)
-    run_multinomial_nb(samples, features, warmups, iters)
-    run_multinomial_nb_csr(samples, features, warmups, iters)
-    run_bernoulli_nb(samples, features, warmups, iters)
-    run_complement_nb(samples, features, warmups, iters)
+    if data_dir:
+        d = Path(data_dir)
+        clf_X = load_matrix_f64(str(d / "clf_X.f64"))
+        clf_y = load_vector_i32(str(d / "clf_y.i32"))
+        cnt_X = load_matrix_f64(str(d / "cnt_X.f64"))
+        cnt_y = load_vector_i32(str(d / "cnt_y.i32"))
+        cnt_csr_X = load_csr_f64(str(d / "cnt_csr_X.csr"))
+        cnt_csr_y = load_vector_i32(str(d / "cnt_csr_y.i32"))
+    else:
+        clf_X, clf_y = make_synthetic_classification(samples, features, n_classes=3, seed=42)
+        cnt_X, cnt_y = make_synthetic_counts(samples, features, n_classes=3, seed=42)
+        nnz = max(2, features // 4)
+        cnt_csr_X, cnt_csr_y = make_synthetic_sparse_counts(samples, features, n_classes=3, nnz_per_row=nnz, seed=42)
+
+    run_gaussian_nb(clf_X, clf_y, warmups, iters)
+    run_multinomial_nb(cnt_X, cnt_y, warmups, iters)
+    run_multinomial_nb_csr(cnt_csr_X, cnt_csr_y, warmups, iters)
+    run_bernoulli_nb(cnt_X, cnt_y, warmups, iters)
+    run_complement_nb(cnt_X, cnt_y, warmups, iters)
 
 
 if __name__ == "__main__":

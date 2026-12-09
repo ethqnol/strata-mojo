@@ -421,5 +421,86 @@ def test_sparse_dot_methods_convenience() raises:
     assert_equal(y[1], 15.0)
 
 
+def test_sparse_simd_tails_and_unroll() raises:
+    # Rows with 0, 1, 3, 4, and 9 nonzeros to exercise 4-way unroll + tail in spmv.
+    var dense_A = Matrix[DType.float64](5, 11, 0.0)
+    # row 0: 0 nonzeros
+    dense_A[1, 3] = 2.5  # 1 nonzero
+    dense_A[2, 0] = 1.0
+    dense_A[2, 5] = -2.0
+    dense_A[2, 10] = 3.0  # 3 nonzeros
+    dense_A[3, 1] = 1.0
+    dense_A[3, 2] = 2.0
+    dense_A[3, 4] = 3.0
+    dense_A[3, 7] = 4.0  # 4 nonzeros
+    for c in range(9):  # 9 nonzeros
+        dense_A[4, c] = Float64(c + 1)
+
+    var csr_A = CSRMatrix[DType.float64].from_dense(dense_A)
+    var x = List[Scalar[DType.float64]](capacity=11)
+    for c in range(11):
+        x.append(Float64(c + 1))
+
+    var y = spmv(csr_A, x, bias=1.5)
+    assert_equal(len(y), 5)
+    assert_almost_equal(y[0], 1.5, atol=1e-12)
+    assert_almost_equal(y[1], 1.5 + 2.5 * 4.0, atol=1e-12)
+    assert_almost_equal(y[2], 1.5 + 1.0 - 12.0 + 33.0, atol=1e-12)
+    assert_almost_equal(y[3], 1.5 + 2.0 + 6.0 + 15.0 + 32.0, atol=1e-12)
+    assert_almost_equal(y[4], 1.5 + 285.0, atol=1e-12)
+
+    var w: List[Scalar[DType.float64]] = [10.0, 2.0, -1.0, 0.5, 1.0]
+    var vm = spvm(w, csr_A)
+    assert_equal(len(vm), 11)
+    assert_almost_equal(vm[3], 2.0 * 2.5 + 1.0 * 4.0, atol=1e-12)
+    assert_almost_equal(vm[10], -1.0 * 3.0, atol=1e-12)
+
+    # Non-SIMD-multiple dense column widths for spmm
+    var widths: List[Int] = [1, 5, 13, 67]
+    for w_idx in range(len(widths)):
+        var N = widths[w_idx]
+        var B = Matrix[DType.float64](11, N, 0.0)
+        for r in range(11):
+            for c in range(N):
+                B[r, c] = Float64(r + 1) * 0.5 - Float64(c % 7)
+        var C = spmm(csr_A, B)
+        assert_equal(C.rows, 5)
+        assert_equal(C.cols, N)
+        for i in range(5):
+            for j in range(N):
+                var expected: Float64 = 0.0
+                for k in range(11):
+                    expected += dense_A[i, k] * B[k, j]
+                assert_almost_equal(C[i, j], expected, atol=1e-10)
+
+
+def test_spgemm_cancellation_and_empty_rows() raises:
+    var A_dense = Matrix[DType.float64](3, 3, 0.0)
+    A_dense[0, 0] = 1.0
+    A_dense[0, 1] = 1.0
+    # row 1 intentionally empty
+    A_dense[2, 2] = 4.0
+
+    var B_dense = Matrix[DType.float64](3, 3, 0.0)
+    B_dense[0, 0] = 1.0
+    B_dense[1, 0] = -1.0  # cancels (0, 0) in A @ B
+    B_dense[2, 1] = 2.5
+
+    var A = CSRMatrix[DType.float64].from_dense(A_dense)
+    var B = CSRMatrix[DType.float64].from_dense(B_dense)
+    var C = spgemm(A, B)
+
+    assert_equal(C.rows, 3)
+    assert_equal(C.cols, 3)
+    assert_equal(C.nnz(), 1)
+    assert_equal(C.indptr[0], 0)
+    assert_equal(C.indptr[1], 0)
+    assert_equal(C.indptr[2], 0)
+    assert_equal(C.indptr[3], 1)
+    var C_dense = C.to_dense()
+    assert_equal(C_dense[0, 0], 0.0)
+    assert_almost_equal(C_dense[2, 1], 10.0, atol=1e-12)
+
+
 def main() raises:
     TestSuite.discover_tests[__functions_in_module()]().run()

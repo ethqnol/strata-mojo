@@ -10,6 +10,9 @@ from strata import (
 )
 from benchmarks.mojo.bench_utils import (
     BenchTimer,
+    load_matrix_f64,
+    load_vector_f64,
+    load_vector_i32,
     make_synthetic_regression,
     make_synthetic_classification,
     make_synthetic_blobs,
@@ -17,64 +20,75 @@ from benchmarks.mojo.bench_utils import (
 
 
 def run_nearest_neighbors(
-    samples: Int, features: Int, warmups: Int, iters: Int
+    X: Matrix[DType.float64], warmups: Int, iters: Int
 ) raises:
-    var X = make_synthetic_blobs(samples, features, n_clusters=5, seed=42)
-    var query_samples = min(samples, 500)
+    var query_samples = min(X.rows, 500)
     var X_query = X.slice_rows(0, query_samples).to_matrix()
 
     for _ in range(warmups):
-        var nn = NearestNeighbors(n_neighbors=5, metric="euclidean")
+        var nn = NearestNeighbors(
+            n_neighbors=5, algorithm="brute", metric="euclidean"
+        )
         nn.fit(X)
         _ = nn.kneighbors(X_query)
 
     var fit_timer = BenchTimer()
     var query_timer = BenchTimer()
+    var mean_dist: Float64 = 0.0
 
     for _ in range(iters):
-        var nn = NearestNeighbors(n_neighbors=5, metric="euclidean")
+        var nn = NearestNeighbors(
+            n_neighbors=5, algorithm="brute", metric="euclidean"
+        )
         var t0 = perf_counter_ns()
         nn.fit(X)
         var t1 = perf_counter_ns()
         fit_timer.add(t1 - t0)
 
         var t2 = perf_counter_ns()
-        _ = nn.kneighbors(X_query)
+        var res = nn.kneighbors(X_query)
         var t3 = perf_counter_ns()
         query_timer.add(t3 - t2)
 
-    var fit_res = fit_timer.compute_stats(
-        "NearestNeighbors",
-        "fit",
-        samples,
-        features,
+        var dists = res[0].copy()
+        var total_dist: Float64 = 0.0
+        for idx in range(len(dists.data)):
+            total_dist += dists.data[idx]
+        mean_dist = total_dist / Float64(len(dists.data))
+
+    print(
+        fit_timer.compute_stats(
+            "NearestNeighbors", "fit", X.rows, X.cols, "mean_dist", mean_dist
+        ).to_json()
     )
-    var query_res = query_timer.compute_stats(
-        "NearestNeighbors",
-        "kneighbors",
-        query_samples,
-        features,
+    print(
+        query_timer.compute_stats(
+            "NearestNeighbors",
+            "kneighbors",
+            query_samples,
+            X.cols,
+            "mean_dist",
+            mean_dist,
+        ).to_json()
     )
-    print(fit_res.to_json())
-    print(query_res.to_json())
 
 
 def run_kneighbors_classifier(
-    samples: Int, features: Int, warmups: Int, iters: Int
+    X: Matrix[DType.float64],
+    y: List[Scalar[DType.int32]],
+    warmups: Int,
+    iters: Int,
 ) raises:
-    var data = make_synthetic_classification(
-        samples, features, n_classes=2, seed=42
-    )
-    var X = data[0].copy()
-    var y = data[1].copy()
-    var query_samples = min(samples, 500)
+    var query_samples = min(X.rows, 500)
     var X_query = X.slice_rows(0, query_samples).to_matrix()
     var y_query = List[Scalar[DType.int32]](capacity=query_samples)
     for i in range(query_samples):
         y_query.append(y[i])
 
     for _ in range(warmups):
-        var clf = KNeighborsClassifier(n_neighbors=5, metric="euclidean")
+        var clf = KNeighborsClassifier(
+            n_neighbors=5, algorithm="brute", metric="euclidean"
+        )
         clf.fit(X, y)
         _ = clf.predict(X_query)
 
@@ -83,7 +97,9 @@ def run_kneighbors_classifier(
     var last_acc: Float64 = 0.0
 
     for _ in range(iters):
-        var clf = KNeighborsClassifier(n_neighbors=5, metric="euclidean")
+        var clf = KNeighborsClassifier(
+            n_neighbors=5, algorithm="brute", metric="euclidean"
+        )
         var t0 = perf_counter_ns()
         clf.fit(X, y)
         var t1 = perf_counter_ns()
@@ -96,40 +112,39 @@ def run_kneighbors_classifier(
 
         last_acc = accuracy_score(y_query, preds)
 
-    var fit_res = fit_timer.compute_stats(
-        "KNeighborsClassifier",
-        "fit",
-        samples,
-        features,
-        "accuracy",
-        last_acc,
+    print(
+        fit_timer.compute_stats(
+            "KNeighborsClassifier", "fit", X.rows, X.cols, "accuracy", last_acc
+        ).to_json()
     )
-    var pred_res = pred_timer.compute_stats(
-        "KNeighborsClassifier",
-        "predict",
-        query_samples,
-        features,
-        "accuracy",
-        last_acc,
+    print(
+        pred_timer.compute_stats(
+            "KNeighborsClassifier",
+            "predict",
+            query_samples,
+            X.cols,
+            "accuracy",
+            last_acc,
+        ).to_json()
     )
-    print(fit_res.to_json())
-    print(pred_res.to_json())
 
 
 def run_kneighbors_regressor(
-    samples: Int, features: Int, warmups: Int, iters: Int
+    X: Matrix[DType.float64],
+    y: List[Scalar[DType.float64]],
+    warmups: Int,
+    iters: Int,
 ) raises:
-    var data = make_synthetic_regression(samples, features, seed=42)
-    var X = data[0].copy()
-    var y = data[1].copy()
-    var query_samples = min(samples, 500)
+    var query_samples = min(X.rows, 500)
     var X_query = X.slice_rows(0, query_samples).to_matrix()
     var y_query = List[Scalar[DType.float64]](capacity=query_samples)
     for i in range(query_samples):
         y_query.append(y[i])
 
     for _ in range(warmups):
-        var reg = KNeighborsRegressor(n_neighbors=5, metric="euclidean")
+        var reg = KNeighborsRegressor(
+            n_neighbors=5, algorithm="brute", metric="euclidean"
+        )
         reg.fit(X, y)
         _ = reg.predict(X_query)
 
@@ -138,7 +153,9 @@ def run_kneighbors_regressor(
     var last_r2: Float64 = 0.0
 
     for _ in range(iters):
-        var reg = KNeighborsRegressor(n_neighbors=5, metric="euclidean")
+        var reg = KNeighborsRegressor(
+            n_neighbors=5, algorithm="brute", metric="euclidean"
+        )
         var t0 = perf_counter_ns()
         reg.fit(X, y)
         var t1 = perf_counter_ns()
@@ -151,24 +168,21 @@ def run_kneighbors_regressor(
 
         last_r2 = r2_score(y_query, preds)
 
-    var fit_res = fit_timer.compute_stats(
-        "KNeighborsRegressor",
-        "fit",
-        samples,
-        features,
-        "r2_score",
-        last_r2,
+    print(
+        fit_timer.compute_stats(
+            "KNeighborsRegressor", "fit", X.rows, X.cols, "r2_score", last_r2
+        ).to_json()
     )
-    var pred_res = pred_timer.compute_stats(
-        "KNeighborsRegressor",
-        "predict",
-        query_samples,
-        features,
-        "r2_score",
-        last_r2,
+    print(
+        pred_timer.compute_stats(
+            "KNeighborsRegressor",
+            "predict",
+            query_samples,
+            X.cols,
+            "r2_score",
+            last_r2,
+        ).to_json()
     )
-    print(fit_res.to_json())
-    print(pred_res.to_json())
 
 
 def main() raises:
@@ -177,6 +191,7 @@ def main() raises:
     var features = 15
     var warmups = 1
     var iters = 3
+    var data_dir = String("")
 
     if len(args) > 1:
         samples = Int(args[1])
@@ -186,7 +201,32 @@ def main() raises:
         warmups = Int(args[3])
     if len(args) > 4:
         iters = Int(args[4])
+    if len(args) > 5:
+        data_dir = String(args[5])
 
-    run_nearest_neighbors(samples, features, warmups, iters)
-    run_kneighbors_classifier(samples, features, warmups, iters)
-    run_kneighbors_regressor(samples, features, warmups, iters)
+    var blobs_X: Matrix[DType.float64]
+    var clf_X: Matrix[DType.float64]
+    var clf_y: List[Scalar[DType.int32]]
+    var reg_X: Matrix[DType.float64]
+    var reg_y: List[Scalar[DType.float64]]
+
+    if data_dir != "":
+        blobs_X = load_matrix_f64(data_dir + "/blobs_X.f64")
+        clf_X = load_matrix_f64(data_dir + "/clf_X.f64")
+        clf_y = load_vector_i32(data_dir + "/clf_y.i32")
+        reg_X = load_matrix_f64(data_dir + "/reg_X.f64")
+        reg_y = load_vector_f64(data_dir + "/reg_y.f64")
+    else:
+        blobs_X = make_synthetic_blobs(samples, features, n_clusters=5, seed=42)
+        var c_data = make_synthetic_classification(
+            samples, features, n_classes=2, seed=42
+        )
+        clf_X = c_data[0].copy()
+        clf_y = c_data[1].copy()
+        var r_data = make_synthetic_regression(samples, features, seed=42)
+        reg_X = r_data[0].copy()
+        reg_y = r_data[1].copy()
+
+    run_nearest_neighbors(blobs_X, warmups, iters)
+    run_kneighbors_classifier(clf_X, clf_y, warmups, iters)
+    run_kneighbors_regressor(reg_X, reg_y, warmups, iters)

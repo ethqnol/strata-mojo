@@ -1,4 +1,5 @@
 from std.math import exp, tanh, pow
+from std.sys.info import simd_width_of
 from ..core.matrix import Matrix
 from ..exceptions.errors import InvalidParameterError, DimensionMismatchError
 
@@ -10,7 +11,7 @@ def _dot_rows[
     var d = X1.cols
     var p1 = X1.data.unsafe_ptr().unsafe_offset(r1 * d)
     var p2 = X2.data.unsafe_ptr().unsafe_offset(r2 * d)
-    comptime simd_w = 4 if dtype == DType.float64 else 8
+    comptime simd_w = simd_width_of[dtype]()
 
     var sum_simd = SIMD[dtype, simd_w](0)
     var j = 0
@@ -34,7 +35,7 @@ def _sq_dist_rows[
     var d = X1.cols
     var p1 = X1.data.unsafe_ptr().unsafe_offset(r1 * d)
     var p2 = X2.data.unsafe_ptr().unsafe_offset(r2 * d)
-    comptime simd_w = 4 if dtype == DType.float64 else 8
+    comptime simd_w = simd_width_of[dtype]()
 
     var sum_simd = SIMD[dtype, simd_w](0)
     var j = 0
@@ -61,7 +62,7 @@ def _dot_vec_row[
     var d = X.cols
     var p1 = v.unsafe_ptr()
     var p2 = X.data.unsafe_ptr().unsafe_offset(r * d)
-    comptime simd_w = 4 if dtype == DType.float64 else 8
+    comptime simd_w = simd_width_of[dtype]()
 
     var sum_simd = SIMD[dtype, simd_w](0)
     var j = 0
@@ -85,7 +86,7 @@ def _sq_dist_vec_row[
     var d = X.cols
     var p1 = v.unsafe_ptr()
     var p2 = X.data.unsafe_ptr().unsafe_offset(r * d)
-    comptime simd_w = 4 if dtype == DType.float64 else 8
+    comptime simd_w = simd_width_of[dtype]()
 
     var sum_simd = SIMD[dtype, simd_w](0)
     var j = 0

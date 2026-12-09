@@ -1,4 +1,5 @@
 from ..core.matrix import Matrix
+from ..core.linalg import dense_dot_vec
 from ..base.estimator import Regressor
 from ..core.dataset import Dataset
 from ..utils.validation import (
@@ -294,18 +295,25 @@ struct LinearSVR[compute_dtype: DType = DType.float64](
             )
 
         var n_samples = X.rows
-        var n_features = self.n_features_in_
-        var preds = List[Scalar[feat_dtype]](capacity=n_samples)
+        var bias = self.intercept_ if self.fit_intercept else Scalar[
+            Self.compute_dtype
+        ](0)
 
-        for i in range(n_samples):
-            var val: Scalar[Self.compute_dtype] = 0.0
-            for j in range(n_features):
-                val += Scalar[Self.compute_dtype](X[i, j]) * self.coef_[j]
-            if self.fit_intercept:
-                val += self.intercept_
-            preds.append(Scalar[feat_dtype](val))
-
-        return preds^
+        comptime if feat_dtype == Self.compute_dtype:
+            return dense_dot_vec[feat_dtype](
+                X,
+                rebind[List[Scalar[feat_dtype]]](self.coef_),
+                bias=Scalar[feat_dtype](bias),
+            )
+        else:
+            var X_comp = X.cast[Self.compute_dtype]()
+            var preds_comp = dense_dot_vec[Self.compute_dtype](
+                X_comp, self.coef_, bias=bias
+            )
+            var preds = List[Scalar[feat_dtype]](capacity=n_samples)
+            for i in range(n_samples):
+                preds.append(Scalar[feat_dtype](preds_comp[i]))
+            return preds^
 
     def predict[
         feat_dtype: DType, target_dtype: DType

@@ -1,3 +1,4 @@
+from std.math import nan, inf
 from std.testing import (
     TestSuite,
     assert_equal,
@@ -11,6 +12,8 @@ from strata import (
     dense_dot_vec,
     hstack,
     vstack,
+    check_array,
+    check_finite,
     DimensionMismatchError,
     InvalidParameterError,
 )
@@ -594,6 +597,125 @@ def test_matrix_ops_bounds_and_mismatch() raises:
     var D_3cols = Matrix[DType.float64](2, 3, 1.0)
     with assert_raises():
         _ = vstack(A, D_3cols)
+
+
+def test_matrix_cast_same_dtype_and_simd_tails() raises:
+    var sizes: List[Tuple[Int, Int]] = [(1, 1), (1, 7), (3, 17), (10, 10)]
+    for s_idx in range(len(sizes)):
+        var R = sizes[s_idx][0]
+        var C = sizes[s_idx][1]
+        var src = Matrix[DType.float64](R, C, 0.0)
+        for i in range(R * C):
+            src.data[i] = Float64(i) * 1.25 - 3.5
+
+        var same = src.cast[DType.float64]()
+        same[0, 0] = 9999.0
+        assert_true(src[0, 0] != 9999.0)
+        for i in range(1, R * C):
+            assert_equal(same.data[i], src.data[i])
+
+        var f32 = src.cast[DType.float32]()
+        for i in range(R * C):
+            assert_almost_equal(Float64(f32.data[i]), src.data[i], atol=1e-5)
+
+        var src_i32 = Matrix[DType.int32](R, C, 0)
+        for i in range(R * C):
+            src_i32.data[i] = Int32(i - 5)
+        var back_f64 = src_i32.cast[DType.float64]()
+        for i in range(R * C):
+            assert_equal(back_f64.data[i], Float64(i - 5))
+
+
+def test_matrix_transpose_multitile() raises:
+    var R = 67
+    var C = 41
+    var A = Matrix[DType.float64](R, C, 0.0)
+    for r in range(R):
+        for c in range(C):
+            A[r, c] = Float64(r * 100 + c)
+
+    var At = A.transpose()
+    assert_equal(At.rows, C)
+    assert_equal(At.cols, R)
+    for r in range(R):
+        for c in range(C):
+            assert_equal(At[c, r], A[r, c])
+
+    var Att = At.transpose()
+    assert_equal(Att.rows, R)
+    assert_equal(Att.cols, C)
+    for i in range(R * C):
+        assert_equal(Att.data[i], A.data[i])
+
+
+def test_matrix_axis0_simd_tails_and_precision() raises:
+    var empty_m = Matrix[DType.float64](0, 5, 0.0)
+    var em_means = empty_m.mean_along_axis_0()
+    var em_stds = empty_m.std_along_axis_0(em_means)
+    assert_equal(len(em_means), 5)
+    assert_equal(len(em_stds), 5)
+    for c in range(5):
+        assert_equal(em_means[c], 0.0)
+        assert_equal(em_stds[c], 1.0)
+
+    var col_counts: List[Int] = [1, 5, 13, 33]
+    for idx in range(len(col_counts)):
+        var D = col_counts[idx]
+        var N = 7
+        var X = Matrix[DType.float32](N, D, 0.0)
+        var offset: Float64 = 1e6
+        for r in range(N):
+            for c in range(D):
+                if c == 0:
+                    X[r, c] = Float32(5.0)
+                else:
+                    X[r, c] = Float32(offset + Float64(r - 3) + Float64(c))
+
+        var means = X.mean_along_axis_0()
+        var stds = X.std_along_axis_0(means)
+        assert_almost_equal(Float64(means[0]), 5.0, atol=1e-5)
+        assert_almost_equal(Float64(stds[0]), 1.0, atol=1e-5)
+        for c in range(1, D):
+            assert_almost_equal(
+                Float64(means[c]), offset + Float64(c), rtol=1e-5
+            )
+            assert_almost_equal(Float64(stds[c]), 2.0, atol=1e-4)
+
+
+def test_validation_simd_nan_inf_positions() raises:
+    var total = 35
+    var valid = Matrix[DType.float64](5, 7, 1.0)
+    valid[0, 0] = -0.0
+    valid[4, 6] = 1e300
+    check_array(valid)
+    check_finite(valid.data, "valid", "test")
+
+    var positions: List[Int] = [0, 17, 34]
+    var nan_val: Float64 = nan[DType.float64]()
+    var pos_inf: Float64 = inf[DType.float64]()
+    var neg_inf: Float64 = -inf[DType.float64]()
+    var bad_vals: List[Float64] = [nan_val, pos_inf, neg_inf]
+
+    for p_idx in range(len(positions)):
+        var pos = positions[p_idx]
+        for b_idx in range(len(bad_vals)):
+            var bad_mat = Matrix[DType.float64](5, 7, 1.0)
+            bad_mat.data[pos] = bad_vals[b_idx]
+            with assert_raises():
+                check_array(bad_mat)
+            with assert_raises():
+                check_finite(bad_mat.data, "values", "test")
+
+    # Verify Float32 finiteness across SIMD + tail boundaries (width=16)
+    var bad_f32 = Matrix[DType.float32](3, 7, 1.0)
+    bad_f32.data[20] = inf[DType.float32]()
+    with assert_raises():
+        check_array(bad_f32)
+    bad_f32.data[20] = 1.0
+    bad_f32.data[5] = nan[DType.float32]()
+    with assert_raises():
+        check_array(bad_f32)
+    _ = total
 
 
 def main() raises:

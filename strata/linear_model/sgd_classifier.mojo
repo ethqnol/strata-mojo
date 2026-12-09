@@ -1,4 +1,5 @@
 from std.math import abs, exp, max, min, sqrt
+from std.sys.info import simd_width_of
 from ..core.matrix import Matrix
 from ..core.linalg import dense_dot_vec
 from ..base.estimator import Classifier
@@ -232,7 +233,7 @@ struct SGDClassifier[
         self.classes_ = classes^
 
         var X_comp = X.cast[Self.compute_dtype]()
-        comptime simd_width = 4 if Self.compute_dtype == DType.float64 else 8
+        comptime simd_width = simd_width_of[Self.compute_dtype]()
 
         # One-vs-Rest or Binary classification
         var n_classifiers = 1 if K <= 2 else K

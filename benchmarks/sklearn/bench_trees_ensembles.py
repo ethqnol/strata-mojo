@@ -1,81 +1,28 @@
-import sys
 import json
+from pathlib import Path
+import sys
 import time
-import math
-import numpy as np
-from sklearn.tree import DecisionTreeClassifier, DecisionTreeRegressor
 from sklearn.ensemble import (
-    RandomForestClassifier,
-    RandomForestRegressor,
     HistGradientBoostingClassifier,
     HistGradientBoostingRegressor,
+    RandomForestClassifier,
+    RandomForestRegressor,
 )
 from sklearn.metrics import accuracy_score, r2_score
+from sklearn.tree import DecisionTreeClassifier, DecisionTreeRegressor
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from bench_utils import (
+    compute_stats,
+    load_matrix_f64,
+    load_vector_f64,
+    load_vector_i32,
+    make_synthetic_classification,
+    make_synthetic_regression,
+)
 
 
-def compute_stats(benchmark, phase, samples, features, times_ns, metric_name="none", metric_val=0.0):
-    n = len(times_ns)
-    ms_list = [t / 1_000_000.0 for t in times_ns]
-    mean_ms = sum(ms_list) / n
-    min_ms = min(ms_list)
-    max_ms = max(ms_list)
-    sorted_ms = sorted(ms_list)
-    if n % 2 == 1:
-        median_ms = sorted_ms[n // 2]
-    else:
-        median_ms = (sorted_ms[n // 2 - 1] + sorted_ms[n // 2]) / 2.0
-
-    sum_sq_diff = sum((x - mean_ms) ** 2 for x in ms_list)
-    std_ms = math.sqrt(sum_sq_diff / n)
-    throughput = (samples / median_ms) * 1000.0 if median_ms > 0 else 0.0
-
-    return {
-        "benchmark": benchmark,
-        "phase": phase,
-        "samples": samples,
-        "features": features,
-        "median_ms": median_ms,
-        "mean_ms": mean_ms,
-        "min_ms": min_ms,
-        "max_ms": max_ms,
-        "std_ms": std_ms,
-        "throughput_samples_per_sec": throughput,
-        "metric_name": metric_name,
-        "metric_val": metric_val,
-        "iterations": n,
-    }
-
-
-def make_synthetic_regression(n_samples, n_features, seed=42):
-    rng = np.random.RandomState(seed)
-    weights = (rng.randint(-1000, 1000, size=n_features)) / 100.0
-    X = (rng.randint(-1000, 1000, size=(n_samples, n_features))) / 100.0
-    dot_val = 2.5 + X.dot(weights)
-    noise = (rng.randint(-100, 100, size=n_samples)) / 500.0
-    y = dot_val + noise
-    return np.ascontiguousarray(X, dtype=np.float64), np.ascontiguousarray(y, dtype=np.float64)
-
-
-def make_synthetic_classification(n_samples, n_features, n_classes=2, seed=42):
-    rng = np.random.RandomState(seed)
-    centroids = np.zeros((n_classes, n_features), dtype=np.float64)
-    for c in range(n_classes):
-        centroids[c] = (c * 3.0) + (rng.randint(-100, 100, size=n_features)) / 100.0
-
-    X = np.zeros((n_samples, n_features), dtype=np.float64)
-    y = np.zeros(n_samples, dtype=np.int32)
-    for i in range(n_samples):
-        c = i % n_classes
-        y[i] = c
-        offset = (rng.randint(-1000, 1000, size=n_features)) / 1000.0
-        X[i] = centroids[c] + offset
-
-    return np.ascontiguousarray(X, dtype=np.float64), np.ascontiguousarray(y, dtype=np.int32)
-
-
-def run_decision_tree_classifier(samples, features, warmups, iters):
-    X, y = make_synthetic_classification(samples, features, n_classes=2, seed=42)
-
+def run_decision_tree_classifier(X, y, warmups, iters):
     for _ in range(warmups):
         clf = DecisionTreeClassifier(max_depth=10, random_state=42)
         clf.fit(X, y)
@@ -98,13 +45,11 @@ def run_decision_tree_classifier(samples, features, warmups, iters):
 
         last_acc = float(accuracy_score(y, preds))
 
-    print(json.dumps(compute_stats("DecisionTreeClassifier", "fit", samples, features, fit_times, "accuracy", last_acc)))
-    print(json.dumps(compute_stats("DecisionTreeClassifier", "predict", samples, features, pred_times, "accuracy", last_acc)))
+    print(json.dumps(compute_stats("DecisionTreeClassifier", "fit", X.shape[0], X.shape[1], fit_times, "accuracy", last_acc)))
+    print(json.dumps(compute_stats("DecisionTreeClassifier", "predict", X.shape[0], X.shape[1], pred_times, "accuracy", last_acc)))
 
 
-def run_decision_tree_regressor(samples, features, warmups, iters):
-    X, y = make_synthetic_regression(samples, features, seed=42)
-
+def run_decision_tree_regressor(X, y, warmups, iters):
     for _ in range(warmups):
         reg = DecisionTreeRegressor(max_depth=10, random_state=42)
         reg.fit(X, y)
@@ -127,15 +72,15 @@ def run_decision_tree_regressor(samples, features, warmups, iters):
 
         last_r2 = float(r2_score(y, preds))
 
-    print(json.dumps(compute_stats("DecisionTreeRegressor", "fit", samples, features, fit_times, "r2_score", last_r2)))
-    print(json.dumps(compute_stats("DecisionTreeRegressor", "predict", samples, features, pred_times, "r2_score", last_r2)))
+    print(json.dumps(compute_stats("DecisionTreeRegressor", "fit", X.shape[0], X.shape[1], fit_times, "r2_score", last_r2)))
+    print(json.dumps(compute_stats("DecisionTreeRegressor", "predict", X.shape[0], X.shape[1], pred_times, "r2_score", last_r2)))
 
 
-def run_random_forest_classifier(samples, features, warmups, iters):
-    X, y = make_synthetic_classification(samples, features, n_classes=2, seed=42)
-
+def run_random_forest_classifier(X, y, warmups, iters):
     for _ in range(warmups):
-        clf = RandomForestClassifier(n_estimators=20, max_depth=10, random_state=42, n_jobs=1)
+        clf = RandomForestClassifier(
+            n_estimators=20, max_depth=10, max_features="sqrt", random_state=42, n_jobs=1
+        )
         clf.fit(X, y)
         _ = clf.predict(X)
 
@@ -143,7 +88,9 @@ def run_random_forest_classifier(samples, features, warmups, iters):
     last_acc = 0.0
 
     for _ in range(iters):
-        clf = RandomForestClassifier(n_estimators=20, max_depth=10, random_state=42, n_jobs=1)
+        clf = RandomForestClassifier(
+            n_estimators=20, max_depth=10, max_features="sqrt", random_state=42, n_jobs=1
+        )
         t0 = time.perf_counter_ns()
         clf.fit(X, y)
         t1 = time.perf_counter_ns()
@@ -156,15 +103,15 @@ def run_random_forest_classifier(samples, features, warmups, iters):
 
         last_acc = float(accuracy_score(y, preds))
 
-    print(json.dumps(compute_stats("RandomForestClassifier", "fit", samples, features, fit_times, "accuracy", last_acc)))
-    print(json.dumps(compute_stats("RandomForestClassifier", "predict", samples, features, pred_times, "accuracy", last_acc)))
+    print(json.dumps(compute_stats("RandomForestClassifier", "fit", X.shape[0], X.shape[1], fit_times, "accuracy", last_acc)))
+    print(json.dumps(compute_stats("RandomForestClassifier", "predict", X.shape[0], X.shape[1], pred_times, "accuracy", last_acc)))
 
 
-def run_random_forest_regressor(samples, features, warmups, iters):
-    X, y = make_synthetic_regression(samples, features, seed=42)
-
+def run_random_forest_regressor(X, y, warmups, iters):
     for _ in range(warmups):
-        reg = RandomForestRegressor(n_estimators=20, max_depth=10, random_state=42, n_jobs=1)
+        reg = RandomForestRegressor(
+            n_estimators=20, max_depth=10, max_features="sqrt", random_state=42, n_jobs=1
+        )
         reg.fit(X, y)
         _ = reg.predict(X)
 
@@ -172,7 +119,9 @@ def run_random_forest_regressor(samples, features, warmups, iters):
     last_r2 = 0.0
 
     for _ in range(iters):
-        reg = RandomForestRegressor(n_estimators=20, max_depth=10, random_state=42, n_jobs=1)
+        reg = RandomForestRegressor(
+            n_estimators=20, max_depth=10, max_features="sqrt", random_state=42, n_jobs=1
+        )
         t0 = time.perf_counter_ns()
         reg.fit(X, y)
         t1 = time.perf_counter_ns()
@@ -185,15 +134,23 @@ def run_random_forest_regressor(samples, features, warmups, iters):
 
         last_r2 = float(r2_score(y, preds))
 
-    print(json.dumps(compute_stats("RandomForestRegressor", "fit", samples, features, fit_times, "r2_score", last_r2)))
-    print(json.dumps(compute_stats("RandomForestRegressor", "predict", samples, features, pred_times, "r2_score", last_r2)))
+    print(json.dumps(compute_stats("RandomForestRegressor", "fit", X.shape[0], X.shape[1], fit_times, "r2_score", last_r2)))
+    print(json.dumps(compute_stats("RandomForestRegressor", "predict", X.shape[0], X.shape[1], pred_times, "r2_score", last_r2)))
 
 
-def run_hist_gradient_boosting_classifier(samples, features, warmups, iters):
-    X, y = make_synthetic_classification(samples, features, n_classes=2, seed=42)
-
+def run_hist_gradient_boosting_classifier(X, y, warmups, iters):
     for _ in range(warmups):
-        clf = HistGradientBoostingClassifier(max_iter=30, max_depth=6, random_state=42, early_stopping=False)
+        clf = HistGradientBoostingClassifier(
+            learning_rate=0.1,
+            max_iter=30,
+            max_leaf_nodes=31,
+            max_depth=6,
+            min_samples_leaf=20,
+            l2_regularization=0.0,
+            max_bins=255,
+            early_stopping=False,
+            random_state=42,
+        )
         clf.fit(X, y)
         _ = clf.predict(X)
 
@@ -201,7 +158,17 @@ def run_hist_gradient_boosting_classifier(samples, features, warmups, iters):
     last_acc = 0.0
 
     for _ in range(iters):
-        clf = HistGradientBoostingClassifier(max_iter=30, max_depth=6, random_state=42, early_stopping=False)
+        clf = HistGradientBoostingClassifier(
+            learning_rate=0.1,
+            max_iter=30,
+            max_leaf_nodes=31,
+            max_depth=6,
+            min_samples_leaf=20,
+            l2_regularization=0.0,
+            max_bins=255,
+            early_stopping=False,
+            random_state=42,
+        )
         t0 = time.perf_counter_ns()
         clf.fit(X, y)
         t1 = time.perf_counter_ns()
@@ -214,15 +181,23 @@ def run_hist_gradient_boosting_classifier(samples, features, warmups, iters):
 
         last_acc = float(accuracy_score(y, preds))
 
-    print(json.dumps(compute_stats("HistGradientBoostingClassifier", "fit", samples, features, fit_times, "accuracy", last_acc)))
-    print(json.dumps(compute_stats("HistGradientBoostingClassifier", "predict", samples, features, pred_times, "accuracy", last_acc)))
+    print(json.dumps(compute_stats("HistGradientBoostingClassifier", "fit", X.shape[0], X.shape[1], fit_times, "accuracy", last_acc)))
+    print(json.dumps(compute_stats("HistGradientBoostingClassifier", "predict", X.shape[0], X.shape[1], pred_times, "accuracy", last_acc)))
 
 
-def run_hist_gradient_boosting_regressor(samples, features, warmups, iters):
-    X, y = make_synthetic_regression(samples, features, seed=42)
-
+def run_hist_gradient_boosting_regressor(X, y, warmups, iters):
     for _ in range(warmups):
-        reg = HistGradientBoostingRegressor(max_iter=30, max_depth=6, random_state=42, early_stopping=False)
+        reg = HistGradientBoostingRegressor(
+            learning_rate=0.1,
+            max_iter=30,
+            max_leaf_nodes=31,
+            max_depth=6,
+            min_samples_leaf=20,
+            l2_regularization=0.0,
+            max_bins=255,
+            early_stopping=False,
+            random_state=42,
+        )
         reg.fit(X, y)
         _ = reg.predict(X)
 
@@ -230,7 +205,17 @@ def run_hist_gradient_boosting_regressor(samples, features, warmups, iters):
     last_r2 = 0.0
 
     for _ in range(iters):
-        reg = HistGradientBoostingRegressor(max_iter=30, max_depth=6, random_state=42, early_stopping=False)
+        reg = HistGradientBoostingRegressor(
+            learning_rate=0.1,
+            max_iter=30,
+            max_leaf_nodes=31,
+            max_depth=6,
+            min_samples_leaf=20,
+            l2_regularization=0.0,
+            max_bins=255,
+            early_stopping=False,
+            random_state=42,
+        )
         t0 = time.perf_counter_ns()
         reg.fit(X, y)
         t1 = time.perf_counter_ns()
@@ -243,8 +228,8 @@ def run_hist_gradient_boosting_regressor(samples, features, warmups, iters):
 
         last_r2 = float(r2_score(y, preds))
 
-    print(json.dumps(compute_stats("HistGradientBoostingRegressor", "fit", samples, features, fit_times, "r2_score", last_r2)))
-    print(json.dumps(compute_stats("HistGradientBoostingRegressor", "predict", samples, features, pred_times, "r2_score", last_r2)))
+    print(json.dumps(compute_stats("HistGradientBoostingRegressor", "fit", X.shape[0], X.shape[1], fit_times, "r2_score", last_r2)))
+    print(json.dumps(compute_stats("HistGradientBoostingRegressor", "predict", X.shape[0], X.shape[1], pred_times, "r2_score", last_r2)))
 
 
 def main():
@@ -252,13 +237,24 @@ def main():
     features = int(sys.argv[2]) if len(sys.argv) > 2 else 15
     warmups = int(sys.argv[3]) if len(sys.argv) > 3 else 1
     iters = int(sys.argv[4]) if len(sys.argv) > 4 else 3
+    data_dir = sys.argv[5] if len(sys.argv) > 5 else ""
 
-    run_decision_tree_classifier(samples, features, warmups, iters)
-    run_decision_tree_regressor(samples, features, warmups, iters)
-    run_random_forest_classifier(samples, features, warmups, iters)
-    run_random_forest_regressor(samples, features, warmups, iters)
-    run_hist_gradient_boosting_classifier(samples, features, warmups, iters)
-    run_hist_gradient_boosting_regressor(samples, features, warmups, iters)
+    if data_dir:
+        d = Path(data_dir)
+        clf_X = load_matrix_f64(str(d / "clf_X.f64"))
+        clf_y = load_vector_i32(str(d / "clf_y.i32"))
+        reg_X = load_matrix_f64(str(d / "reg_X.f64"))
+        reg_y = load_vector_f64(str(d / "reg_y.f64"))
+    else:
+        clf_X, clf_y = make_synthetic_classification(samples, features, n_classes=2, seed=42)
+        reg_X, reg_y = make_synthetic_regression(samples, features, seed=42)
+
+    run_decision_tree_classifier(clf_X, clf_y, warmups, iters)
+    run_decision_tree_regressor(reg_X, reg_y, warmups, iters)
+    run_random_forest_classifier(clf_X, clf_y, warmups, iters)
+    run_random_forest_regressor(reg_X, reg_y, warmups, iters)
+    run_hist_gradient_boosting_classifier(clf_X, clf_y, warmups, iters)
+    run_hist_gradient_boosting_regressor(reg_X, reg_y, warmups, iters)
 
 
 if __name__ == "__main__":

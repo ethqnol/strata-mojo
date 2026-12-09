@@ -68,6 +68,12 @@ format-check = "mojo format strata tests && git diff --exit-code -- strata tests
 ci = { depends-on = ["format-check", "build", "test-runner", "generate-docs"] }
 generate-docs = "python scripts/generate_docs.py"
 pre-pr = { depends-on = ["format", "build", "test-runner", "generate-docs"] }
+
+[feature.bench.dependencies]
+mojo = "==1.0.0"
+scikit-learn = "*"
+
+[feature.bench.tasks]
 benchmark = "python benchmarks/runner.py --suite all --scale small"
 benchmark-quick = "python benchmarks/runner.py --suite all --scale quick"
 benchmark-medium = "python benchmarks/runner.py --suite all --scale medium"
@@ -91,3 +97,4 @@ preview-docs = "python scripts/generate_docs.py && npm run build --prefix websit
 
 [environments]
 docs = ["docs"]
+bench = ["bench"]

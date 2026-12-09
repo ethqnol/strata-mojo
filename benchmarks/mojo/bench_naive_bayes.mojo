@@ -11,6 +11,9 @@ from strata import (
 )
 from benchmarks.mojo.bench_utils import (
     BenchTimer,
+    load_csr_f64,
+    load_matrix_f64,
+    load_vector_i32,
     make_synthetic_classification,
     make_synthetic_counts,
     make_synthetic_sparse,
@@ -18,14 +21,11 @@ from benchmarks.mojo.bench_utils import (
 
 
 def run_gaussian_nb(
-    samples: Int, features: Int, warmups: Int, iters: Int
+    X: Matrix[DType.float64],
+    y: List[Scalar[DType.int32]],
+    warmups: Int,
+    iters: Int,
 ) raises:
-    var data = make_synthetic_classification(
-        samples, features, n_classes=3, seed=42
-    )
-    var X = data[0].copy()
-    var y = data[1].copy()
-
     for _ in range(warmups):
         var gnb = GaussianNB()
         gnb.fit(X, y)
@@ -49,23 +49,24 @@ def run_gaussian_nb(
 
         last_acc = accuracy_score(y, preds)
 
-    var fit_res = fit_timer.compute_stats(
-        "GaussianNB", "fit", samples, features, "accuracy", last_acc
+    print(
+        fit_timer.compute_stats(
+            "GaussianNB", "fit", X.rows, X.cols, "accuracy", last_acc
+        ).to_json()
     )
-    var pred_res = pred_timer.compute_stats(
-        "GaussianNB", "predict", samples, features, "accuracy", last_acc
+    print(
+        pred_timer.compute_stats(
+            "GaussianNB", "predict", X.rows, X.cols, "accuracy", last_acc
+        ).to_json()
     )
-    print(fit_res.to_json())
-    print(pred_res.to_json())
 
 
 def run_multinomial_nb(
-    samples: Int, features: Int, warmups: Int, iters: Int
+    X: Matrix[DType.float64],
+    y: List[Scalar[DType.int32]],
+    warmups: Int,
+    iters: Int,
 ) raises:
-    var data = make_synthetic_counts(samples, features, n_classes=3, seed=42)
-    var X = data[0].copy()
-    var y = data[1].copy()
-
     for _ in range(warmups):
         var mnb = MultinomialNB()
         mnb.fit(X, y)
@@ -89,28 +90,24 @@ def run_multinomial_nb(
 
         last_acc = accuracy_score(y, preds)
 
-    var fit_res = fit_timer.compute_stats(
-        "MultinomialNB", "fit", samples, features, "accuracy", last_acc
+    print(
+        fit_timer.compute_stats(
+            "MultinomialNB", "fit", X.rows, X.cols, "accuracy", last_acc
+        ).to_json()
     )
-    var pred_res = pred_timer.compute_stats(
-        "MultinomialNB", "predict", samples, features, "accuracy", last_acc
+    print(
+        pred_timer.compute_stats(
+            "MultinomialNB", "predict", X.rows, X.cols, "accuracy", last_acc
+        ).to_json()
     )
-    print(fit_res.to_json())
-    print(pred_res.to_json())
 
 
 def run_multinomial_nb_csr(
-    samples: Int, features: Int, warmups: Int, iters: Int
+    X_csr: CSRMatrix[DType.float64],
+    y: List[Scalar[DType.int32]],
+    warmups: Int,
+    iters: Int,
 ) raises:
-    var X_csr = make_synthetic_sparse(
-        samples,
-        features,
-        nnz_per_row=features // 4 if features >= 4 else 2,
-        seed=42,
-    )
-    var data = make_synthetic_counts(samples, features, n_classes=3, seed=42)
-    var y = data[1].copy()
-
     for _ in range(warmups):
         var mnb = MultinomialNB()
         mnb.fit(X_csr, y)
@@ -134,23 +131,34 @@ def run_multinomial_nb_csr(
 
         last_acc = accuracy_score(y, preds)
 
-    var fit_res = fit_timer.compute_stats(
-        "MultinomialNB_CSR", "fit", samples, features, "accuracy", last_acc
+    print(
+        fit_timer.compute_stats(
+            "MultinomialNB_CSR",
+            "fit",
+            X_csr.rows,
+            X_csr.cols,
+            "accuracy",
+            last_acc,
+        ).to_json()
     )
-    var pred_res = pred_timer.compute_stats(
-        "MultinomialNB_CSR", "predict", samples, features, "accuracy", last_acc
+    print(
+        pred_timer.compute_stats(
+            "MultinomialNB_CSR",
+            "predict",
+            X_csr.rows,
+            X_csr.cols,
+            "accuracy",
+            last_acc,
+        ).to_json()
     )
-    print(fit_res.to_json())
-    print(pred_res.to_json())
 
 
 def run_bernoulli_nb(
-    samples: Int, features: Int, warmups: Int, iters: Int
+    X: Matrix[DType.float64],
+    y: List[Scalar[DType.int32]],
+    warmups: Int,
+    iters: Int,
 ) raises:
-    var data = make_synthetic_counts(samples, features, n_classes=3, seed=42)
-    var X = data[0].copy()
-    var y = data[1].copy()
-
     for _ in range(warmups):
         var bnb = BernoulliNB(binarize=2.0)
         bnb.fit(X, y)
@@ -174,23 +182,24 @@ def run_bernoulli_nb(
 
         last_acc = accuracy_score(y, preds)
 
-    var fit_res = fit_timer.compute_stats(
-        "BernoulliNB", "fit", samples, features, "accuracy", last_acc
+    print(
+        fit_timer.compute_stats(
+            "BernoulliNB", "fit", X.rows, X.cols, "accuracy", last_acc
+        ).to_json()
     )
-    var pred_res = pred_timer.compute_stats(
-        "BernoulliNB", "predict", samples, features, "accuracy", last_acc
+    print(
+        pred_timer.compute_stats(
+            "BernoulliNB", "predict", X.rows, X.cols, "accuracy", last_acc
+        ).to_json()
     )
-    print(fit_res.to_json())
-    print(pred_res.to_json())
 
 
 def run_complement_nb(
-    samples: Int, features: Int, warmups: Int, iters: Int
+    X: Matrix[DType.float64],
+    y: List[Scalar[DType.int32]],
+    warmups: Int,
+    iters: Int,
 ) raises:
-    var data = make_synthetic_counts(samples, features, n_classes=3, seed=42)
-    var X = data[0].copy()
-    var y = data[1].copy()
-
     for _ in range(warmups):
         var cnb = ComplementNB(norm=True)
         cnb.fit(X, y)
@@ -214,14 +223,16 @@ def run_complement_nb(
 
         last_acc = accuracy_score(y, preds)
 
-    var fit_res = fit_timer.compute_stats(
-        "ComplementNB", "fit", samples, features, "accuracy", last_acc
+    print(
+        fit_timer.compute_stats(
+            "ComplementNB", "fit", X.rows, X.cols, "accuracy", last_acc
+        ).to_json()
     )
-    var pred_res = pred_timer.compute_stats(
-        "ComplementNB", "predict", samples, features, "accuracy", last_acc
+    print(
+        pred_timer.compute_stats(
+            "ComplementNB", "predict", X.rows, X.cols, "accuracy", last_acc
+        ).to_json()
     )
-    print(fit_res.to_json())
-    print(pred_res.to_json())
 
 
 def main() raises:
@@ -230,6 +241,7 @@ def main() raises:
     var features = 30
     var warmups = 2
     var iters = 5
+    var data_dir = String("")
 
     if len(args) > 1:
         samples = Int(args[1])
@@ -239,9 +251,44 @@ def main() raises:
         warmups = Int(args[3])
     if len(args) > 4:
         iters = Int(args[4])
+    if len(args) > 5:
+        data_dir = String(args[5])
 
-    run_gaussian_nb(samples, features, warmups, iters)
-    run_multinomial_nb(samples, features, warmups, iters)
-    run_multinomial_nb_csr(samples, features, warmups, iters)
-    run_bernoulli_nb(samples, features, warmups, iters)
-    run_complement_nb(samples, features, warmups, iters)
+    var clf_X: Matrix[DType.float64]
+    var clf_y: List[Scalar[DType.int32]]
+    var cnt_X: Matrix[DType.float64]
+    var cnt_y: List[Scalar[DType.int32]]
+    var cnt_csr_X: CSRMatrix[DType.float64]
+    var cnt_csr_y: List[Scalar[DType.int32]]
+
+    if data_dir != "":
+        clf_X = load_matrix_f64(data_dir + "/clf_X.f64")
+        clf_y = load_vector_i32(data_dir + "/clf_y.i32")
+        cnt_X = load_matrix_f64(data_dir + "/cnt_X.f64")
+        cnt_y = load_vector_i32(data_dir + "/cnt_y.i32")
+        cnt_csr_X = load_csr_f64(data_dir + "/cnt_csr_X.csr")
+        cnt_csr_y = load_vector_i32(data_dir + "/cnt_csr_y.i32")
+    else:
+        var c_data = make_synthetic_classification(
+            samples, features, n_classes=3, seed=42
+        )
+        clf_X = c_data[0].copy()
+        clf_y = c_data[1].copy()
+        var cnt_data = make_synthetic_counts(
+            samples, features, n_classes=3, seed=42
+        )
+        cnt_X = cnt_data[0].copy()
+        cnt_y = cnt_data[1].copy()
+        cnt_csr_X = make_synthetic_sparse(
+            samples,
+            features,
+            nnz_per_row=features // 4 if features >= 4 else 2,
+            seed=42,
+        )
+        cnt_csr_y = cnt_y.copy()
+
+    run_gaussian_nb(clf_X, clf_y, warmups, iters)
+    run_multinomial_nb(cnt_X, cnt_y, warmups, iters)
+    run_multinomial_nb_csr(cnt_csr_X, cnt_csr_y, warmups, iters)
+    run_bernoulli_nb(cnt_X, cnt_y, warmups, iters)
+    run_complement_nb(cnt_X, cnt_y, warmups, iters)
