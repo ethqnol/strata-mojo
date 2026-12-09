@@ -1,0 +1,411 @@
+from std.math import inf, isinf, floor, max
+from ..core.matrix import Matrix
+from ..neighbors.kd_tree import KDTree
+from ..neighbors.distance import (
+    sqeuclidean_distance,
+    euclidean_distance,
+    manhattan_distance,
+    chebyshev_distance,
+    minkowski_distance,
+    cosine_distance,
+)
+
+
+# ---------------------------------------------------------------------------
+# Shared helpers
+# ---------------------------------------------------------------------------
+
+
+def _kdtree_supports_metric(metric: String) -> Bool:
+    """Return True if KDTree can index points under `metric`."""
+    return (
+        metric == "euclidean"
+        or metric == "l2"
+        or metric == "manhattan"
+        or metric == "cityblock"
+        or metric == "l1"
+        or metric == "chebyshev"
+    )
+
+
+def _use_kdtree(algorithm: String, metric: String) -> Bool:
+    """Decide whether neighbor queries go through a KDTree."""
+    return algorithm == "kd_tree" or (
+        algorithm == "auto" and _kdtree_supports_metric(metric)
+    )
+
+
+def _round_decimals[dtype: DType]() -> Int:
+    """Return the decimal precision used to round distances for `dtype`.
+
+    This is the number of decimal digits the floating type resolves
+    (`floor(-log10(machine epsilon))`). Rounding to it makes reachability
+    comparisons insensitive to the last-bit noise of the distance kernels.
+    """
+    comptime if dtype == DType.float64:
+        return 15
+    elif dtype == DType.float32:
+        return 6
+    elif dtype == DType.float16:
+        return 3
+    elif dtype == DType.bfloat16:
+        return 2
+    else:
+        # 8-bit floats resolve less than one decimal digit.
+        return 0
+
+
+def _rint(y: Float64) -> Float64:
+    """Round to the nearest integer, ties to even (IEEE `rint`)."""
+    if isinf(y) or y != y:
+        return y
+    var lower = floor(y)
+    # Exact for every finite double: the fractional part is representable.
+    var frac = y - lower
+    if frac > 0.5:
+        return lower + 1.0
+    if frac < 0.5:
+        return lower
+    var half = lower / 2.0
+    if floor(half) == half:
+        return lower
+    return lower + 1.0
+
+
+def _np_round(x: Float64, decimals: Int) -> Float64:
+    """Round `x` to `decimals` places by scaling, `rint`, and unscaling.
+
+    Infinities and NaN pass through unchanged.
+    """
+    if isinf(x) or x != x:
+        return x
+    var scale: Float64 = 1.0
+    for _ in range(decimals):
+        scale *= 10.0
+    return _rint(x * scale) / scale
+
+
+# Metric codes resolved once per call so the O(n^2) distance loops do not
+# re-compare metric strings for every pair.
+comptime _EUCLIDEAN = 0
+comptime _SQEUCLIDEAN = 1
+comptime _MANHATTAN = 2
+comptime _CHEBYSHEV = 3
+comptime _MINKOWSKI = 4
+comptime _COSINE = 5
+
+
+def _metric_code(metric: String) -> Int:
+    """Map a validated metric name (or alias) to its kernel code."""
+    if metric == "sqeuclidean":
+        return _SQEUCLIDEAN
+    if metric == "manhattan" or metric == "cityblock" or metric == "l1":
+        return _MANHATTAN
+    if metric == "chebyshev" or metric == "infinity" or metric == "max":
+        return _CHEBYSHEV
+    if metric == "minkowski":
+        return _MINKOWSKI
+    if metric == "cosine":
+        return _COSINE
+    return _EUCLIDEAN
+
+
+def _pair_distance[
+    dtype: DType
+](
+    X: Matrix[dtype], i: Int, Y: Matrix[dtype], j: Int, code: Int, p: Float64
+) raises -> Float64:
+    """Return the distance between X[i] and Y[j], rounded through `dtype`.
+
+    Uses the same kernels as `row_distance` and `pairwise_distances`, so the
+    values are bit-identical to theirs.
+    """
+    var d: Float64
+    if code == _SQEUCLIDEAN:
+        d = sqeuclidean_distance(X, i, Y, j)
+    elif code == _MANHATTAN:
+        d = manhattan_distance(X, i, Y, j)
+    elif code == _CHEBYSHEV:
+        d = chebyshev_distance(X, i, Y, j)
+    elif code == _MINKOWSKI:
+        d = minkowski_distance(X, i, Y, j, p)
+    elif code == _COSINE:
+        d = cosine_distance(X, i, Y, j)
+    else:
+        d = euclidean_distance(X, i, Y, j)
+    return Float64(Scalar[dtype](d))
+
+
+def _self_distance[
+    dtype: DType
+](X: Matrix[dtype], i: Int, j: Int, code: Int, p: Float64) raises -> Float64:
+    """Return d(X[i], X[j]) with the self-distance pinned to exactly zero.
+
+    Cosine can leave a last-bit residue for identical rows; a sample is
+    always its own nearest neighbor at distance 0.
+    """
+    if i == j:
+        return 0.0
+    return _pair_distance[dtype](X, i, X, j, code, p)
+
+
+def _rows_equal[
+    dtype: DType
+](X: Matrix[dtype], i: Int, Y: Matrix[dtype], j: Int) -> Bool:
+    """Return True if X[i] and Y[j] are coordinate-wise identical."""
+    for c in range(X.cols):
+        if X[i, c] != Y[j, c]:
+            return False
+    return True
+
+
+def _kth_smallest(mut values: List[Float64], k: Int) -> Float64:
+    """Return the k-th smallest value (0-based) by in-place quickselect.
+
+    Three-way partitioning keeps runs of equal distances (common on grids)
+    linear instead of quadratic. `values` is reordered.
+    """
+    var lo = 0
+    var hi = len(values) - 1
+    while lo < hi:
+        var pivot = values[(lo + hi) // 2]
+        var lt = lo
+        var i = lo
+        var gt = hi
+        while i <= gt:
+            var v = values[i]
+            if v < pivot:
+                values[i] = values[lt]
+                values[lt] = v
+                lt += 1
+                i += 1
+            elif v > pivot:
+                values[i] = values[gt]
+                values[gt] = v
+                gt -= 1
+            else:
+                i += 1
+        if k < lt:
+            hi = lt - 1
+        elif k > gt:
+            lo = gt + 1
+        else:
+            return pivot
+    return values[k]
+
+
+# ---------------------------------------------------------------------------
+# Reachability graph
+# ---------------------------------------------------------------------------
+
+
+struct _OpticsGraph(Movable):
+    """Cluster ordering, core distances, reachability and predecessors."""
+
+    var ordering: List[Int]
+    var core_distances: List[Float64]
+    var reachability: List[Float64]
+    var predecessor: List[Int]
+
+    def __init__(
+        out self,
+        var ordering: List[Int],
+        var core_distances: List[Float64],
+        var reachability: List[Float64],
+        var predecessor: List[Int],
+    ):
+        self.ordering = ordering^
+        self.core_distances = core_distances^
+        self.reachability = reachability^
+        self.predecessor = predecessor^
+
+
+def _finalize_core_distances(
+    mut core: List[Float64], max_eps: Float64, decimals: Int
+):
+    """Mark core distances beyond `max_eps` undefined (inf), then round."""
+    for i in range(len(core)):
+        if core[i] > max_eps:
+            core[i] = inf[DType.float64]()
+        core[i] = _np_round(core[i], decimals)
+
+
+def _core_distances_brute[
+    dtype: DType
+](X: Matrix[dtype], min_samples: Int, code: Int, p: Float64) raises -> List[
+    Float64
+]:
+    """Return each sample's `min_samples`-th smallest distance (self included).
+
+    One distance row is computed per sample and reused, so memory stays O(n).
+    """
+    var n = X.rows
+    var core = List[Float64](capacity=n)
+    var row = List[Float64](capacity=n)
+    for _ in range(n):
+        row.append(0.0)
+    for i in range(n):
+        for j in range(n):
+            row[j] = _self_distance[dtype](X, i, j, code, p)
+        core.append(_kth_smallest(row, min_samples - 1))
+    return core^
+
+
+def _core_distances_from_tree[
+    dtype: DType
+](tree: KDTree[dtype], X: Matrix[dtype], min_samples: Int) raises -> List[
+    Float64
+]:
+    """Return each sample's `min_samples`-th nearest-neighbor distance."""
+    var res = tree.query[dtype](X, k=min_samples)
+    var n = X.rows
+    var core = List[Float64](capacity=n)
+    for i in range(n):
+        core.append(Float64(res[0][i, min_samples - 1]))
+    return core^
+
+
+def _radius_neighborhoods[
+    dtype: DType
+](
+    tree: KDTree[dtype],
+    X: Matrix[dtype],
+    max_eps: Float64,
+    mut nbr_idx: List[List[Int]],
+    mut nbr_dist: List[List[Float64]],
+) raises:
+    """Fill each sample's neighbors within `max_eps` and their distances.
+
+    The tree compares radii in Float64 before distances are cast to `dtype`,
+    so the search radius is widened slightly and the cast distances are then
+    filtered with the same `<= max_eps` test as the brute-force path. This
+    keeps both neighbor sources identical for low-precision dtypes.
+    """
+    var res = tree.query_radius[dtype](X, max_eps * 1.01)
+    var n = X.rows
+    for i in range(n):
+        var idx = List[Int]()
+        var dist = List[Float64]()
+        for k in range(len(res[1][i])):
+            var d = Float64(res[0][i][k])
+            if d <= max_eps:
+                idx.append(res[1][i][k])
+                dist.append(d)
+        nbr_idx.append(idx^)
+        nbr_dist.append(dist^)
+
+
+def _next_point(reachability: List[Float64], processed: List[Bool]) -> Int:
+    """Return the unprocessed sample with the smallest reachability.
+
+    Ties (including all-inf) go to the smallest sample index.
+    """
+    var best = -1
+    var best_r = inf[DType.float64]()
+    for i in range(len(reachability)):
+        if processed[i]:
+            continue
+        if best < 0 or reachability[i] < best_r:
+            best = i
+            best_r = reachability[i]
+    return best
+
+
+def _relax(
+    point: Int,
+    o: Int,
+    d: Float64,
+    core: List[Float64],
+    decimals: Int,
+    mut reachability: List[Float64],
+    mut predecessor: List[Int],
+):
+    """Lower the reachability of unprocessed neighbor `o` through `point`.
+
+    The candidate reachability is
+    $r(o, p) = \\max(\\text{core}(p), d(p, o))$, rounded; it replaces the
+    current value only on a strict improvement.
+    """
+    var r = _np_round(max(d, core[point]), decimals)
+    if r < reachability[o]:
+        reachability[o] = r
+        predecessor[o] = point
+
+
+def _compute_optics_graph[
+    dtype: DType
+](
+    X: Matrix[dtype],
+    min_samples: Int,
+    max_eps: Float64,
+    metric: String,
+    p: Float64,
+    algorithm: String,
+) raises -> _OpticsGraph:
+    """Compute the OPTICS ordering, core distances, reachability, predecessors.
+
+    `X` must already be validated, non-empty and have at least `min_samples`
+    rows. No dense distance matrix is built: without a radius tree, distance
+    rows are computed on demand, so extra memory stays O(n).
+    """
+    var n = X.rows
+    var decimals = _round_decimals[dtype]()
+    var code = _metric_code(metric)
+    var use_tree = _use_kdtree(algorithm, metric)
+    # The tree's radius query needs a finite positive radius; otherwise
+    # every sample is a neighbor candidate and rows are scanned directly.
+    var radius_tree = use_tree and max_eps > 0.0 and not isinf(max_eps)
+
+    var core: List[Float64]
+    var nbr_idx = List[List[Int]]()
+    var nbr_dist = List[List[Float64]]()
+    if use_tree:
+        # Same kernels and argument order as the brute rows, so the k-th
+        # neighbor distance is bit-identical.
+        var tree = KDTree[dtype](X, metric=metric)
+        core = _core_distances_from_tree[dtype](tree, X, min_samples)
+        if radius_tree:
+            _radius_neighborhoods[dtype](tree, X, max_eps, nbr_idx, nbr_dist)
+    else:
+        core = _core_distances_brute[dtype](X, min_samples, code, p)
+    _finalize_core_distances(core, max_eps, decimals)
+
+    var reachability = List[Float64](capacity=n)
+    var predecessor = List[Int](capacity=n)
+    var processed = List[Bool](capacity=n)
+    for _ in range(n):
+        reachability.append(inf[DType.float64]())
+        predecessor.append(-1)
+        processed.append(False)
+    var ordering = List[Int](capacity=n)
+
+    for _ in range(n):
+        var point = _next_point(reachability, processed)
+        processed[point] = True
+        ordering.append(point)
+        if isinf(core[point]):
+            continue
+        if radius_tree:
+            for k in range(len(nbr_idx[point])):
+                var o = nbr_idx[point][k]
+                if not processed[o]:
+                    _relax(
+                        point,
+                        o,
+                        nbr_dist[point][k],
+                        core,
+                        decimals,
+                        reachability,
+                        predecessor,
+                    )
+        else:
+            for o in range(n):
+                if processed[o]:
+                    continue
+                var d = _self_distance[dtype](X, point, o, code, p)
+                if d <= max_eps:
+                    _relax(
+                        point, o, d, core, decimals, reachability, predecessor
+                    )
+
+    return _OpticsGraph(ordering^, core^, reachability^, predecessor^)
