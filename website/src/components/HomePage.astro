@@ -42,12 +42,13 @@ var restored = load[Ridge[DType.float64]](
 var preds = restored.predict(X_test)`;
 
 const benchmarkRows = [
-  { name: 'PolynomialFeatures (d=2)', phase: 'fit', strata: '82.4 µs', sklearn: '602.4 µs', speedup: '7.31×', parity: 'Exact match' },
-  { name: 'SGDRegressor', phase: 'predict', strata: '35.2 µs', sklearn: '225.3 µs', speedup: '6.40×', parity: 'R² = 1.0000' },
-  { name: 'LogisticRegression', phase: 'predict', strata: '90.3 µs', sklearn: '524.8 µs', speedup: '5.81×', parity: 'Accuracy 1.0000' },
-  { name: 'DecisionTreeClassifier', phase: 'predict', strata: '53.9 µs', sklearn: '296.6 µs', speedup: '5.50×', parity: 'Accuracy 1.0000' },
-  { name: 'KMeans', phase: 'fit', strata: '778.8 µs', sklearn: '2.49 ms', speedup: '3.19×', parity: 'Exact inertia' },
-  { name: 'LinearRegression', phase: 'fit', strata: '428.0 µs', sklearn: '1.04 ms', speedup: '2.44×', parity: 'R² = 1.0000' },
+  { name: 'GaussianNB', phase: 'fit', strata: '318.5 µs', sklearn: '3.23 ms', speedup: '10.13×', parity: 'Accuracy 1.0000 (Exact)' },
+  { name: 'MultinomialNB', phase: 'fit', strata: '217.2 µs', sklearn: '1.62 ms', speedup: '7.47×', parity: 'Accuracy 1.0000 (Exact)' },
+  { name: 'LinearRegression', phase: 'predict', strata: '25.1 µs', sklearn: '141.3 µs', speedup: '5.63×', parity: 'R² = 1.0000 (Exact)' },
+  { name: 'MinMaxScaler', phase: 'transform', strata: '539.9 µs', sklearn: '2.28 ms', speedup: '4.23×', parity: 'Norm 731.4 (Exact)' },
+  { name: 'DecisionTreeClassifier', phase: 'predict', strata: '57.5 µs', sklearn: '181.7 µs', speedup: '3.16×', parity: 'Accuracy 1.0000 (Exact)' },
+  { name: 'Sparse_SpMM (2k×64)', phase: 'matmul', strata: '237.3 µs', sklearn: '440.0 µs', speedup: '1.85×', parity: 'Norm 10,582 (Exact)' },
+  { name: 'PCA', phase: 'fit', strata: '294.6 µs', sklearn: '525.9 µs', speedup: '1.79×', parity: 'Var Ratio 0.9770 (Exact)' },
 ];
 ---
 
@@ -120,15 +121,13 @@ const benchmarkRows = [
         <h2 class="strata-section-title">Benchmarks vs. scikit-learn</h2>
       </div>
       <a href="/explanation/benchmarks/" class="strata-section-link">
-        Full 53-benchmark report &rarr;
+        Full 68-benchmark report &rarr;
       </a>
     </div>
 
     <p class="strata-bench-summary">
-      Across 53 single-threaded routines on synthetic workloads:
-      <strong>1.79&times;</strong> overall geometric mean speedup
-      (<strong>2.15&times;</strong> inference, <strong>1.91&times;</strong> training)
-      with verified numerical parity.
+      Across 68 single-threaded SMALL-scale phases (10k&ndash;50k rows) on identical shared data:
+      <strong>45 faster</strong> and <strong>5 at parity</strong> in Strata (<strong>1.31&times;</strong> overall geometric mean; <strong>1.00&times;</strong> fit geomean; <strong>1.83&times;</strong> inference geomean across 26/31 phases vs. scikit-learn &amp; SciPy).
     </p>
 
     <div class="strata-table-wrap">

@@ -1,106 +1,106 @@
-# Strata vs. Scikit-Learn High-Performance Benchmark Suite
+# Strata vs. Scikit-Learn Benchmark Suite
 
-**Date**: 2026-09-09 15:18:49 UTC  
+**Date**: 2026-12-08 23:30:56  
 **Workload Scale**: `SMALL`  
-**Methodology**: Zero-overhead in-memory allocation, dedicated warmup iterations, nanosecond-precision monotonic timing (`perf_counter_ns`), median execution times across repetitions, strict single-thread environment control.
+**Threads**: 1 (BLAS / OpenMP baseline)  
+**Methodology**: Identical shared binary datasets generated once per suite, matched hyperparameters and solver choices, dedicated warmup iterations, nanosecond monotonic timing (`perf_counter_ns`), median execution time across iterations, and real output parity checks (accuracy, $R^2$, inertia, explained variance, mean neighbor distance, or Frobenius/L2 norm).
 
 ---
 
 ## Executive Summary
 
-- **Total Benchmarks Evaluated**: 69
-- **Overall Geometric Mean Speedup**: **0.69x**
-- **Strata Faster (≥ 1.05x)**: **23** (33.3%)
+- **Total Benchmarks Evaluated**: 68
+- **Overall Geometric Mean Speedup**: **1.31x**
+- **Strata Faster (≥ 1.05x)**: **45** (66.2%)
 - **Equivalent / Parity (0.95x - 1.05x)**: **5**
-- **Scikit-Learn Faster (< 0.95x)**: **41**
+- **Scikit-Learn Faster (< 0.95x)**: **18**
 
 ## 1. Model Training & Fitting Performance (`fit`)
 
-> **Category Summary**: Geometric Mean Speedup = **0.63x** (9/32 benchmarks faster in Strata)
+> **Category Summary**: Geometric Mean Speedup = **1.00x** (17/32 benchmarks faster in Strata)
 
 | Estimator / Component | Phase | Workload (N x D) | Strata Median | Scikit-Learn Median | Speedup | Throughput (Strata) | Parity / Quality Metric |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
-| `LinearRegression` | `fit` | 10,000 x 20 | 3.76 ms | 5.02 ms | **1.34x** | 2,659,788 samples/s | r2_score: 1.0000 (Exact) |
-| `Ridge` | `fit` | 10,000 x 20 | 3.58 ms | 1.87 ms | 0.52x | 2,796,706 samples/s | r2_score: 1.0000 (Exact) |
-| `Lasso` | `fit` | 10,000 x 20 | 3.94 ms | 1.66 ms | 0.42x | 2,538,681 samples/s | r2_score: 1.0000 (Exact) |
-| `ElasticNet` | `fit` | 10,000 x 20 | 3.95 ms | 1.72 ms | 0.43x | 2,531,437 samples/s | r2_score: 1.0000 (Exact) |
-| `LogisticRegression` | `fit` | 10,000 x 20 | 49.00 ms | 7.65 ms | 0.16x | 204,071 samples/s | accuracy: 1.0000 (Exact) |
-| `SGDRegressor` | `fit` | 10,000 x 20 | 17.32 ms | 9.15 ms | 0.53x | 577,250 samples/s | r2_score: 1.0000 (Exact) |
-| `SGDClassifier` | `fit` | 10,000 x 20 | 7.17 ms | 6.44 ms | 0.90x | 1,394,358 samples/s | accuracy: 1.0000 (Exact) |
-| `LinearSVC` | `fit` | 10,000 x 20 | 76.65 ms | 8.82 ms | 0.12x | 130,457 samples/s | accuracy: 1.0000 (Exact) |
-| `LinearSVR` | `fit` | 10,000 x 20 | 2.31 s | 862.09 ms | 0.37x | 4,336 samples/s | r2_score: 1.0000 (Exact) |
-| `DecisionTreeClassifier` | `fit` | 10,000 x 15 | 17.98 ms | 21.58 ms | **1.20x** | 556,234 samples/s | accuracy: 1.0000 (Exact) |
-| `DecisionTreeRegressor` | `fit` | 10,000 x 15 | 129.34 ms | 146.59 ms | **1.13x** | 77,313 samples/s | r2_score: 0.8938 vs 0.9063 (Δ=1.2e-02) |
-| `RandomForestClassifier` | `fit` | 10,000 x 15 | 103.78 ms | 89.54 ms | 0.86x | 96,354 samples/s | accuracy: 1.0000 (Exact) |
-| `RandomForestRegressor` | `fit` | 10,000 x 15 | 616.03 ms | 1.83 s | **2.97x** | 16,233 samples/s | r2_score: 0.9084 vs 0.9490 (Δ=4.1e-02) |
-| `HistGradientBoostingClassifier` | `fit` | 10,000 x 15 | 204.51 ms | 72.52 ms | 0.35x | 48,896 samples/s | accuracy: 1.0000 (Exact) |
-| `HistGradientBoostingRegressor` | `fit` | 10,000 x 15 | 208.51 ms | 140.92 ms | 0.68x | 47,960 samples/s | r2_score: 0.8080 vs 0.9082 (Δ=1.0e-01) |
-| `KMeans` | `fit` | 10,000 x 20 | 7.26 ms | 7.14 ms | 0.98x (parity) | 1,378,300 samples/s | inertia: 413246.0183 vs 66500.9246 (Δ=3.5e+05) |
-| `MiniBatchKMeans` | `fit` | 10,000 x 20 | 18.21 ms | 15.63 ms | 0.86x | 549,079 samples/s | inertia: 66416.7548 vs 66539.5165 (Δ=1.2e+02) |
-| `DBSCAN` | `fit` | 5,000 x 20 | 1.39 s | 83.39 ms | 0.06x | 3,596 samples/s | n_clusters: 46.0000 vs 30.0000 (Δ=1.6e+01) |
-| `PCA` | `fit` | 10,000 x 20 | 6.52 ms | 1.27 ms | 0.20x | 1,534,886 samples/s | explained_variance_ratio_0: 0.9788 vs 0.9784 (Δ=4.4e-04) |
-| `TruncatedSVD_CSR` | `fit` | 10,000 x 20 | 8.21 ms | 16.22 ms | **1.98x** | 1,217,752 samples/s | Exact Match |
-| `NearestNeighbors` | `fit` | 5,000 x 15 | 442.8 µs | 434.8 µs | 0.98x (parity) | 11,291,831 samples/s | Exact Match |
-| `KNeighborsClassifier` | `fit` | 5,000 x 15 | 616.6 µs | 850.4 µs | **1.38x** | 8,109,353 samples/s | accuracy: 1.0000 (Exact) |
-| `KNeighborsRegressor` | `fit` | 5,000 x 15 | 609.2 µs | 342.2 µs | 0.56x | 8,207,499 samples/s | r2_score: 0.8783 vs 0.8887 (Δ=1.0e-02) |
-| `StandardScaler` | `fit` | 50,000 x 30 | 11.51 ms | 11.93 ms | 1.04x (parity) | 4,342,167 samples/s | Exact Match |
-| `MinMaxScaler` | `fit` | 50,000 x 30 | 8.68 ms | 7.87 ms | 0.91x | 5,762,267 samples/s | Exact Match |
-| `RobustScaler` | `fit` | 50,000 x 30 | 158.71 ms | 65.20 ms | 0.41x | 315,041 samples/s | Exact Match |
-| `PolynomialFeatures_d2` | `fit` | 50,000 x 10 | 769.4 µs | 1.00 ms | **1.31x** | 64,989,166 samples/s | Exact Match |
-| `GaussianNB` | `fit` | 20,000 x 30 | 12.18 ms | 8.22 ms | 0.67x | 1,641,392 samples/s | accuracy: 1.0000 (Exact) |
-| `MultinomialNB` | `fit` | 20,000 x 30 | 15.97 ms | 3.91 ms | 0.25x | 1,252,372 samples/s | accuracy: 1.0000 (Exact) |
-| `MultinomialNB_CSR` | `fit` | 20,000 x 30 | 2.30 ms | 3.65 ms | **1.58x** | 8,677,170 samples/s | accuracy: 0.3520 vs 0.3499 (Δ=2.1e-03) |
-| `BernoulliNB` | `fit` | 20,000 x 30 | 6.55 ms | 12.35 ms | **1.88x** | 3,053,097 samples/s | accuracy: 0.9944 vs 0.9948 (Δ=3.0e-04) |
-| `ComplementNB` | `fit` | 20,000 x 30 | 14.50 ms | 3.92 ms | 0.27x | 1,379,750 samples/s | accuracy: 1.0000 (Exact) |
+| `LinearRegression` | `fit` | 10,000 x 20 | 1.70 ms | 2.10 ms | **1.23x** | 5,878,131 samples/s | r2_score: 1.0000 (Exact) |
+| `Ridge` | `fit` | 10,000 x 20 | 711.5 µs | 774.8 µs | **1.09x** | 14,054,992 samples/s | r2_score: 1.0000 (Exact) |
+| `Lasso` | `fit` | 10,000 x 20 | 754.4 µs | 780.1 µs | 1.03x (parity) | 13,255,901 samples/s | r2_score: 1.0000 (Exact) |
+| `ElasticNet` | `fit` | 10,000 x 20 | 743.3 µs | 787.7 µs | **1.06x** | 13,452,975 samples/s | r2_score: 1.0000 (Exact) |
+| `LogisticRegression` | `fit` | 10,000 x 20 | 18.74 ms | 3.09 ms | 0.16x | 533,524 samples/s | accuracy: 1.0000 (Exact) |
+| `SGDRegressor` | `fit` | 10,000 x 20 | 6.37 ms | 3.64 ms | 0.57x | 1,569,290 samples/s | r2_score: 1.0000 (Exact) |
+| `SGDClassifier` | `fit` | 10,000 x 20 | 3.23 ms | 2.71 ms | 0.84x | 3,094,036 samples/s | accuracy: 1.0000 (Exact) |
+| `LinearSVC` | `fit` | 10,000 x 20 | 275.11 ms | 4.06 ms | 0.01x | 36,349 samples/s | accuracy: 1.0000 (Exact) |
+| `LinearSVR` | `fit` | 10,000 x 20 | 919.58 ms | 357.25 ms | 0.39x | 10,875 samples/s | r2_score: 1.0000 (Exact) |
+| `DecisionTreeClassifier` | `fit` | 10,000 x 15 | 7.31 ms | 8.83 ms | **1.21x** | 1,368,144 samples/s | accuracy: 1.0000 (Exact) |
+| `DecisionTreeRegressor` | `fit` | 10,000 x 15 | 53.36 ms | 63.41 ms | **1.19x** | 187,406 samples/s | r2_score: 0.9063 (Exact) |
+| `RandomForestClassifier` | `fit` | 10,000 x 15 | 40.50 ms | 35.45 ms | 0.88x | 246,919 samples/s | accuracy: 1.0000 (Exact) |
+| `RandomForestRegressor` | `fit` | 10,000 x 15 | 251.69 ms | 171.90 ms | 0.68x | 39,732 samples/s | r2_score: 0.9137 vs 0.9168 (Δ=3.1e-03) |
+| `HistGradientBoostingClassifier` | `fit` | 10,000 x 15 | 84.33 ms | 29.74 ms | 0.35x | 118,588 samples/s | accuracy: 1.0000 (Exact) |
+| `HistGradientBoostingRegressor` | `fit` | 10,000 x 15 | 85.55 ms | 59.10 ms | 0.69x | 116,892 samples/s | r2_score: 0.8154 vs 0.9082 (Δ=9.3e-02) |
+| `KMeans` | `fit` | 10,000 x 20 | 8.23 ms | 6.63 ms | 0.81x | 1,215,770 samples/s | inertia: 66500.9246 (Exact) |
+| `MiniBatchKMeans` | `fit` | 10,000 x 20 | 3.28 ms | 6.13 ms | **1.87x** | 3,050,920 samples/s | inertia: 319523.5911 vs 66539.5165 (Δ=2.5e+05) |
+| `DBSCAN` | `fit` | 5,000 x 20 | 575.21 ms | 33.87 ms | 0.06x | 8,693 samples/s | n_clusters: 34.0000 (Exact) |
+| `PCA` | `fit` | 10,000 x 20 | 294.6 µs | 525.9 µs | **1.79x** | 33,948,826 samples/s | explained_variance_ratio_0: 0.9770 (Exact) |
+| `TruncatedSVD_CSR` | `fit` | 10,000 x 20 | 3.42 ms | 7.38 ms | **2.16x** | 2,923,175 samples/s | singular_values_sum: 2492.0072 vs 2485.7940 (Δ=6.2e+00) |
+| `NearestNeighbors` | `fit` | 5,000 x 15 | 134.1 µs | 134.6 µs | 1.00x (parity) | 37,291,169 samples/s | mean_dist: 1.3869 (Exact) |
+| `KNeighborsClassifier` | `fit` | 5,000 x 15 | 135.0 µs | 317.9 µs | **2.36x** | 37,041,976 samples/s | accuracy: 1.0000 (Exact) |
+| `KNeighborsRegressor` | `fit` | 5,000 x 15 | 143.5 µs | 140.8 µs | 0.98x (parity) | 34,853,407 samples/s | r2_score: 0.8887 (Exact) |
+| `StandardScaler` | `fit` | 50,000 x 30 | 3.09 ms | 5.47 ms | **1.77x** | 16,205,244 samples/s | fro_norm: 1224.7449 (Exact) |
+| `MinMaxScaler` | `fit` | 50,000 x 30 | 2.01 ms | 3.47 ms | **1.72x** | 24,819,968 samples/s | fro_norm: 731.4126 (Exact) |
+| `RobustScaler` | `fit` | 50,000 x 30 | 73.38 ms | 26.57 ms | 0.36x | 681,425 samples/s | fro_norm: 837.5089 (Exact) |
+| `PolynomialFeatures_d2` | `fit` | 50,000 x 10 | 126.8 µs | 440.4 µs | **3.47x** | 394,362,198 samples/s | fro_norm: 108685.1634 (Exact) |
+| `GaussianNB` | `fit` | 20,000 x 30 | 318.5 µs | 3.23 ms | **10.13x** | 62,801,250 samples/s | accuracy: 1.0000 (Exact) |
+| `MultinomialNB` | `fit` | 20,000 x 30 | 217.2 µs | 1.62 ms | **7.47x** | 92,099,689 samples/s | accuracy: 1.0000 (Exact) |
+| `MultinomialNB_CSR` | `fit` | 20,000 x 30 | 918.5 µs | 1.41 ms | **1.54x** | 21,773,969 samples/s | accuracy: 1.0000 (Exact) |
+| `BernoulliNB` | `fit` | 20,000 x 30 | 2.30 ms | 5.97 ms | **2.60x** | 8,704,478 samples/s | accuracy: 0.9948 (Exact) |
+| `ComplementNB` | `fit` | 20,000 x 30 | 225.8 µs | 1.58 ms | **7.01x** | 88,584,552 samples/s | accuracy: 1.0000 (Exact) |
 
 ## 2. Model Inference & Transformation Throughput (`predict`, `transform`, `query`)
 
-> **Category Summary**: Geometric Mean Speedup = **0.79x** (13/32 benchmarks faster in Strata)
+> **Category Summary**: Geometric Mean Speedup = **1.83x** (26/31 benchmarks faster in Strata)
 
 | Estimator / Component | Phase | Workload (N x D) | Strata Median | Scikit-Learn Median | Speedup | Throughput (Strata) | Parity / Quality Metric |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
-| `LinearRegression` | `predict` | 10,000 x 20 | 437.6 µs | 292.8 µs | 0.67x | 22,850,980 samples/s | r2_score: 1.0000 (Exact) |
-| `Ridge` | `predict` | 10,000 x 20 | 437.8 µs | 241.6 µs | 0.55x | 22,841,011 samples/s | r2_score: 1.0000 (Exact) |
-| `Lasso` | `predict` | 10,000 x 20 | 437.3 µs | 239.0 µs | 0.55x | 22,869,270 samples/s | r2_score: 1.0000 (Exact) |
-| `ElasticNet` | `predict` | 10,000 x 20 | 436.1 µs | 248.9 µs | 0.57x | 22,928,628 samples/s | r2_score: 1.0000 (Exact) |
-| `LogisticRegression` | `predict` | 10,000 x 20 | 935.3 µs | 439.5 µs | 0.47x | 10,691,539 samples/s | accuracy: 1.0000 (Exact) |
-| `SGDRegressor` | `predict` | 10,000 x 20 | 449.7 µs | 333.2 µs | 0.74x | 22,236,009 samples/s | r2_score: 1.0000 (Exact) |
-| `SGDClassifier` | `predict` | 10,000 x 20 | 989.9 µs | 435.5 µs | 0.44x | 10,101,928 samples/s | accuracy: 1.0000 (Exact) |
-| `LinearSVC` | `predict` | 10,000 x 20 | 1.50 ms | 820.3 µs | 0.55x | 6,681,245 samples/s | accuracy: 1.0000 (Exact) |
-| `LinearSVR` | `predict` | 10,000 x 20 | 1.02 ms | 734.7 µs | 0.72x | 9,791,068 samples/s | r2_score: 1.0000 (Exact) |
-| `DecisionTreeClassifier` | `predict` | 10,000 x 15 | 341.7 µs | 507.9 µs | **1.49x** | 29,262,954 samples/s | accuracy: 1.0000 (Exact) |
-| `DecisionTreeRegressor` | `predict` | 10,000 x 15 | 1.18 ms | 1.88 ms | **1.58x** | 8,441,989 samples/s | r2_score: 0.8938 vs 0.9063 (Δ=1.2e-02) |
-| `RandomForestClassifier` | `predict` | 10,000 x 15 | 8.17 ms | 3.33 ms | 0.41x | 1,223,301 samples/s | accuracy: 1.0000 (Exact) |
-| `RandomForestRegressor` | `predict` | 10,000 x 15 | 26.17 ms | 32.45 ms | **1.24x** | 382,165 samples/s | r2_score: 0.9084 vs 0.9490 (Δ=4.1e-02) |
-| `HistGradientBoostingClassifier` | `predict` | 10,000 x 15 | 10.97 ms | 13.29 ms | **1.21x** | 911,764 samples/s | accuracy: 1.0000 (Exact) |
-| `HistGradientBoostingRegressor` | `predict` | 10,000 x 15 | 10.05 ms | 23.92 ms | **2.38x** | 994,910 samples/s | r2_score: 0.8080 vs 0.9082 (Δ=1.0e-01) |
-| `KMeans` | `predict` | 10,000 x 20 | 1.01 ms | 684.1 µs | 0.68x | 9,873,481 samples/s | inertia: 413246.0183 vs 66500.9246 (Δ=3.5e+05) |
-| `MiniBatchKMeans` | `predict` | 10,000 x 20 | 1.01 ms | 647.4 µs | 0.64x | 9,936,891 samples/s | inertia: 66416.7548 vs 66539.5165 (Δ=1.2e+02) |
-| `DBSCAN` | `predict` | 5,000 x 20 | 30.04 ms | 83.34 ms | **2.77x** | 166,458 samples/s | n_clusters: 46.0000 vs 30.0000 (Δ=1.6e+01) |
-| `PCA` | `transform` | 10,000 x 20 | 1.98 ms | 400.6 µs | 0.20x | 5,062,514 samples/s | explained_variance_ratio_0: 0.9788 vs 0.9784 (Δ=4.4e-04) |
-| `TruncatedSVD_CSR` | `transform` | 10,000 x 20 | 1.78 ms | 625.8 µs | 0.35x | 5,619,218 samples/s | Exact Match |
-| `NearestNeighbors` | `kneighbors` | 500 x 15 | 11.36 ms | 13.67 ms | **1.20x** | 44,021 samples/s | Exact Match |
-| `KNeighborsClassifier` | `predict` | 500 x 15 | 11.53 ms | 14.33 ms | **1.24x** | 43,371 samples/s | accuracy: 1.0000 (Exact) |
-| `KNeighborsRegressor` | `predict` | 500 x 15 | 11.34 ms | 13.59 ms | **1.20x** | 44,107 samples/s | r2_score: 0.8783 vs 0.8887 (Δ=1.0e-02) |
-| `StandardScaler` | `transform` | 50,000 x 30 | 4.14 ms | 4.98 ms | **1.20x** | 12,069,674 samples/s | Exact Match |
-| `MinMaxScaler` | `transform` | 50,000 x 30 | 4.16 ms | 4.57 ms | **1.10x** | 12,014,812 samples/s | Exact Match |
-| `RobustScaler` | `transform` | 50,000 x 30 | 4.46 ms | 5.00 ms | **1.12x** | 11,221,330 samples/s | Exact Match |
-| `PolynomialFeatures_d2` | `transform` | 50,000 x 10 | 22.55 ms | 21.95 ms | 0.97x (parity) | 2,217,353 samples/s | Exact Match |
-| `GaussianNB` | `predict` | 20,000 x 30 | 10.77 ms | 8.53 ms | 0.79x | 1,856,484 samples/s | accuracy: 1.0000 (Exact) |
-| `MultinomialNB` | `predict` | 20,000 x 30 | 3.16 ms | 1.35 ms | 0.43x | 6,330,805 samples/s | accuracy: 1.0000 (Exact) |
-| `MultinomialNB_CSR` | `predict` | 20,000 x 30 | 2.31 ms | 1.36 ms | 0.59x | 8,660,457 samples/s | accuracy: 0.3520 vs 0.3499 (Δ=2.1e-03) |
-| `BernoulliNB` | `predict` | 20,000 x 30 | 6.85 ms | 9.77 ms | **1.42x** | 2,917,674 samples/s | accuracy: 0.9944 vs 0.9948 (Δ=3.0e-04) |
-| `ComplementNB` | `predict` | 20,000 x 30 | 2.96 ms | 1.20 ms | 0.40x | 6,746,200 samples/s | accuracy: 1.0000 (Exact) |
+| `LinearRegression` | `predict` | 10,000 x 20 | 25.1 µs | 141.3 µs | **5.63x** | 397,978,270 samples/s | r2_score: 1.0000 (Exact) |
+| `Ridge` | `predict` | 10,000 x 20 | 25.0 µs | 96.3 µs | **3.85x** | 400,368,339 samples/s | r2_score: 1.0000 (Exact) |
+| `Lasso` | `predict` | 10,000 x 20 | 24.6 µs | 121.1 µs | **4.92x** | 406,239,844 samples/s | r2_score: 1.0000 (Exact) |
+| `ElasticNet` | `predict` | 10,000 x 20 | 24.6 µs | 132.7 µs | **5.39x** | 406,404,942 samples/s | r2_score: 1.0000 (Exact) |
+| `LogisticRegression` | `predict` | 10,000 x 20 | 118.2 µs | 154.9 µs | **1.31x** | 84,587,341 samples/s | accuracy: 1.0000 (Exact) |
+| `SGDRegressor` | `predict` | 10,000 x 20 | 24.8 µs | 103.6 µs | **4.17x** | 403,128,275 samples/s | r2_score: 1.0000 (Exact) |
+| `SGDClassifier` | `predict` | 10,000 x 20 | 114.0 µs | 161.3 µs | **1.41x** | 87,693,913 samples/s | accuracy: 1.0000 (Exact) |
+| `LinearSVC` | `predict` | 10,000 x 20 | 163.4 µs | 220.0 µs | **1.35x** | 61,197,263 samples/s | accuracy: 1.0000 (Exact) |
+| `LinearSVR` | `predict` | 10,000 x 20 | 148.4 µs | 544.2 µs | **3.67x** | 67,364,110 samples/s | r2_score: 1.0000 (Exact) |
+| `DecisionTreeClassifier` | `predict` | 10,000 x 15 | 57.5 µs | 181.7 µs | **3.16x** | 174,009,884 samples/s | accuracy: 1.0000 (Exact) |
+| `DecisionTreeRegressor` | `predict` | 10,000 x 15 | 557.2 µs | 1.16 ms | **2.08x** | 17,948,423 samples/s | r2_score: 0.9063 (Exact) |
+| `RandomForestClassifier` | `predict` | 10,000 x 15 | 1.61 ms | 1.31 ms | 0.82x | 6,202,377 samples/s | accuracy: 1.0000 (Exact) |
+| `RandomForestRegressor` | `predict` | 10,000 x 15 | 10.77 ms | 12.59 ms | **1.17x** | 928,632 samples/s | r2_score: 0.9137 vs 0.9168 (Δ=3.1e-03) |
+| `HistGradientBoostingClassifier` | `predict` | 10,000 x 15 | 4.42 ms | 6.56 ms | **1.48x** | 2,260,524 samples/s | accuracy: 1.0000 (Exact) |
+| `HistGradientBoostingRegressor` | `predict` | 10,000 x 15 | 3.97 ms | 12.08 ms | **3.04x** | 2,519,219 samples/s | r2_score: 0.8154 vs 0.9082 (Δ=9.3e-02) |
+| `KMeans` | `predict` | 10,000 x 20 | 410.2 µs | 296.7 µs | 0.72x | 24,377,342 samples/s | inertia: 66500.9246 (Exact) |
+| `MiniBatchKMeans` | `predict` | 10,000 x 20 | 303.7 µs | 250.8 µs | 0.83x | 32,924,195 samples/s | inertia: 319523.5911 vs 66539.5165 (Δ=2.5e+05) |
+| `PCA` | `transform` | 10,000 x 20 | 113.8 µs | 170.4 µs | **1.50x** | 87,871,146 samples/s | explained_variance_ratio_0: 0.9770 (Exact) |
+| `TruncatedSVD_CSR` | `transform` | 10,000 x 20 | 320.9 µs | 349.9 µs | **1.09x** | 31,167,212 samples/s | singular_values_sum: 2492.0072 vs 2485.7940 (Δ=6.2e+00) |
+| `NearestNeighbors` | `kneighbors` | 500 x 15 | 3.71 ms | 5.05 ms | **1.36x** | 134,779 samples/s | mean_dist: 1.3869 (Exact) |
+| `KNeighborsClassifier` | `predict` | 500 x 15 | 3.90 ms | 5.36 ms | **1.37x** | 128,093 samples/s | accuracy: 1.0000 (Exact) |
+| `KNeighborsRegressor` | `predict` | 500 x 15 | 6.06 ms | 5.09 ms | 0.84x | 82,487 samples/s | r2_score: 0.8887 (Exact) |
+| `StandardScaler` | `transform` | 50,000 x 30 | 988.6 µs | 2.60 ms | **2.63x** | 50,576,624 samples/s | fro_norm: 1224.7449 (Exact) |
+| `MinMaxScaler` | `transform` | 50,000 x 30 | 539.9 µs | 2.28 ms | **4.23x** | 92,604,597 samples/s | fro_norm: 731.4126 (Exact) |
+| `RobustScaler` | `transform` | 50,000 x 30 | 1.80 ms | 4.31 ms | **2.39x** | 27,711,056 samples/s | fro_norm: 837.5089 (Exact) |
+| `PolynomialFeatures_d2` | `transform` | 50,000 x 10 | 10.44 ms | 10.64 ms | 1.02x (parity) | 4,787,097 samples/s | fro_norm: 108685.1634 (Exact) |
+| `GaussianNB` | `predict` | 20,000 x 30 | 3.65 ms | 5.24 ms | **1.43x** | 5,472,817 samples/s | accuracy: 1.0000 (Exact) |
+| `MultinomialNB` | `predict` | 20,000 x 30 | 437.1 µs | 543.9 µs | **1.24x** | 45,757,481 samples/s | accuracy: 1.0000 (Exact) |
+| `MultinomialNB_CSR` | `predict` | 20,000 x 30 | 310.2 µs | 384.9 µs | **1.24x** | 64,478,690 samples/s | accuracy: 1.0000 (Exact) |
+| `BernoulliNB` | `predict` | 20,000 x 30 | 2.49 ms | 4.61 ms | **1.85x** | 8,019,330 samples/s | accuracy: 0.9948 (Exact) |
+| `ComplementNB` | `predict` | 20,000 x 30 | 385.3 µs | 466.3 µs | **1.21x** | 51,902,082 samples/s | accuracy: 1.0000 (Exact) |
 
 ## 3. Low-Level Linear Algebra & Sparse Kernels (`gemm`, `spmv`, `spmm`)
 
-> **Category Summary**: Geometric Mean Speedup = **0.55x** (1/5 benchmarks faster in Strata)
+> **Category Summary**: Geometric Mean Speedup = **0.99x** (2/5 benchmarks faster in Strata)
 
 | Estimator / Component | Phase | Workload (N x D) | Strata Median | Scikit-Learn Median | Speedup | Throughput (Strata) | Parity / Quality Metric |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
-| `Dense_GEMM` | `matmul` | 512 x 512 | 10.30 ms | 10.36 ms | 1.01x (parity) | 49,695 samples/s | Exact Match |
-| `Dense_Dot_Vec` | `matvec` | 50,000 x 50 | 723.0 µs | 1.02 ms | **1.41x** | 69,153,232 samples/s | Exact Match |
-| `Sparse_SpMV` | `matvec` | 10,000 x 10000 | 948.6 µs | 247.7 µs | 0.26x | 10,541,918 samples/s | Exact Match |
-| `Sparse_SpMM` | `matmul` | 2,000 x 64 | 3.86 ms | 1.02 ms | 0.26x | 518,270 samples/s | Exact Match |
-| `Sparse_SpGEMM` | `matmul` | 2,000 x 2000 | 3.05 ms | 1.60 ms | 0.52x | 656,384 samples/s | Exact Match |
+| `Dense_GEMM` | `matmul` | 512 x 512 | 4.22 ms | 4.26 ms | 1.01x (parity) | 121,437 samples/s | fro_norm: 15427.4232 (Exact) |
+| `Dense_Dot_Vec` | `matvec` | 50,000 x 50 | 668.2 µs | 849.9 µs | **1.27x** | 74,832,375 samples/s | l2_norm: 2115.3839 (Exact) |
+| `Sparse_SpMV` | `matvec` | 10,000 x 10000 | 161.3 µs | 77.7 µs | 0.48x | 61,980,142 samples/s | l2_norm: 2966.0313 (Exact) |
+| `Sparse_SpMM` | `matmul` | 2,000 x 64 | 237.3 µs | 440.0 µs | **1.85x** | 8,428,718 samples/s | fro_norm: 10582.0050 (Exact) |
+| `Sparse_SpGEMM` | `matmul` | 2,000 x 2000 | 804.7 µs | 683.2 µs | 0.85x | 2,485,321 samples/s | fro_norm: 15072.7859 (Exact) |
 
