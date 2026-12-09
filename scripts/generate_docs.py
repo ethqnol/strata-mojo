@@ -434,7 +434,7 @@ def parse_docstring_sections(doc: str):
         raw_line = lines[i]
         line = raw_line.strip()
 
-        header_match = re.match(r"^(Parameters|Args|Arguments|Attributes|Returns|Return|Raises|Examples?)\s*:?$", line, re.IGNORECASE)
+        header_match = re.match(r"^(Parameters|Args|Arguments|Fitted Attributes|Attributes|Returns|Return|Raises|Examples?)\s*:?$", line, re.IGNORECASE)
         has_underline = i + 1 < len(lines) and lines[i + 1].strip().startswith("---")
 
         if header_match or has_underline:
@@ -450,7 +450,7 @@ def parse_docstring_sections(doc: str):
                 current_section = "parameters"
             elif sec_name in ("args", "arguments"):
                 current_section = "args"
-            elif sec_name in ("attributes",):
+            elif sec_name in ("attributes", "fitted attributes"):
                 current_section = "attributes"
             elif sec_name in ("returns", "return"):
                 current_section = "returns"
@@ -906,11 +906,14 @@ def generate_symbol_markdown_page(mod_key: str, s: dict) -> str:
                         if m_arg:
                             sig_types[m_arg.group(1)] = m_arg.group(2).split("=")[0].strip()
 
-                c_params = c_pdoc.get("parameters", []) or c_pdoc.get("args", [])
-                struct_args_map = {
-                    a["name"]: a.get("description", "")
-                    for a in (pdoc.get("args", []) or pdoc.get("parameters", []))
-                }
+                c_params = list(c_pdoc.get("parameters", []) or c_pdoc.get("args", []))
+                struct_args_map = {}
+                for sec_key in ("attributes", "parameters", "args"):
+                    for a in pdoc.get(sec_key, []):
+                        desc = a.get("description", "")
+                        if desc:
+                            struct_args_map[a["name"]] = desc
+
                 if not c_params and sig_types:
                     for s_name, s_type in sig_types.items():
                         c_params.append({
@@ -926,7 +929,7 @@ def generate_symbol_markdown_page(mod_key: str, s: dict) -> str:
                         cp_name = cp["name"]
                         inferred_type = cp.get("type") or sig_types.get(cp_name, "")
                         cp_type = f"`{inferred_type}`" if inferred_type else "—"
-                        cp_desc = cp.get("description", "") or "—"
+                        cp_desc = cp.get("description") or struct_args_map.get(cp_name) or "—"
                         md.append(f"| **`{cp_name}`** | {cp_type} | {cp_desc} |")
                     md.append("")
 

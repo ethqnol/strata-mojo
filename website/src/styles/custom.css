@@ -520,7 +520,7 @@ main:has(.strata-home) .sl-container {
   text-decoration: underline;
 }
 
-/* Benchmark Summary & Table */
+/* Benchmark Summary & Animated Chart */
 .strata-bench-summary {
   font-size: 0.95rem;
   color: var(--sl-color-gray-2);
@@ -531,58 +531,410 @@ main:has(.strata-home) .sl-container {
   color: var(--sl-color-white);
 }
 
-.strata-table-wrap {
+.strata-chart-card {
   border: 1px solid var(--strata-border-strong);
   border-radius: 6px;
-  overflow-x: auto;
+  background: var(--strata-surface);
+  overflow: hidden;
+}
+
+.strata-chart-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.65rem 1rem;
+  padding: 0.65rem 1rem;
+  background: var(--strata-surface-elevated);
+  border-bottom: 1px solid var(--strata-border);
+}
+
+.strata-chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  font-size: 0.78rem;
+  color: var(--sl-color-gray-2);
+}
+
+.strata-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.42rem;
+}
+
+.strata-legend-baseline {
+  opacity: 0.65;
+  transition: opacity 0.2s ease;
+}
+
+.strata-chart-card[data-mode='runtime'] .strata-legend-baseline {
+  opacity: 1;
+}
+
+.strata-legend-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  flex-shrink: 0;
+}
+
+.strata-swatch-strata {
+  background: linear-gradient(90deg, var(--strata-accent-hover), var(--strata-accent));
+}
+
+.strata-swatch-sklearn {
+  background: var(--sl-color-gray-3);
+  opacity: 0.5;
+}
+
+.strata-chart-toggle {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 5px;
+  border: 1px solid var(--strata-border-strong);
   background: var(--strata-surface);
 }
 
-.strata-bench-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 0.875rem;
-  margin: 0;
-}
-
-.strata-bench-table th,
-.strata-bench-table td {
-  padding: 0.65rem 0.95rem;
-  border-bottom: 1px solid var(--strata-border);
-  text-align: left;
-  white-space: nowrap;
-}
-
-.strata-bench-table th {
-  font-size: 0.78rem;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+.strata-toggle-btn {
+  border: none;
+  background: transparent;
   color: var(--sl-color-gray-2);
-  background: var(--strata-surface-elevated);
+  font-family: var(--sl-font);
+  font-size: 0.76rem;
+  font-weight: 600;
+  padding: 0.28rem 0.65rem;
+  border-radius: 3px;
+  cursor: pointer;
+  transition: color 0.15s ease, background-color 0.15s ease;
 }
 
-.strata-bench-table tbody tr:last-child td {
+.strata-toggle-btn:hover {
+  color: var(--sl-color-white);
+}
+
+.strata-toggle-btn[aria-pressed='true'] {
+  background: var(--strata-surface-elevated);
+  color: var(--sl-color-white);
+  box-shadow: inset 0 0 0 1px var(--strata-border-strong);
+}
+
+.strata-chart-axis {
+  display: grid;
+  grid-template-columns: minmax(195px, 235px) minmax(0, 1fr) minmax(135px, 165px);
+  gap: 1rem;
+  align-items: center;
+  padding: 0.48rem 1rem 0.35rem;
+  border-bottom: 1px solid var(--strata-border);
+  font-family: var(--sl-font-mono);
+  font-size: 0.7rem;
+  color: var(--sl-color-gray-3);
+}
+
+.strata-chart-axis-track {
+  position: relative;
+  height: 1rem;
+}
+
+.strata-chart-ticks {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+.strata-chart-ticks span {
+  position: absolute;
+  top: 0;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+
+.strata-chart-ticks span.is-start {
+  left: 0;
+  transform: none;
+}
+
+.strata-chart-ticks span.is-end {
+  right: 0;
+  transform: none;
+}
+
+.strata-chart-card[data-mode='speedup'] .strata-chart-ticks-runtime {
+  display: none;
+}
+
+.strata-chart-card[data-mode='runtime'] .strata-chart-ticks-speedup {
+  display: none;
+}
+
+.strata-chart-rows {
+  display: flex;
+  flex-direction: column;
+}
+
+.strata-chart-rows:has(.strata-chart-row:hover) .strata-chart-row:not(:hover) {
+  opacity: 0.58;
+}
+
+.strata-chart-row {
+  display: grid;
+  grid-template-columns: minmax(195px, 235px) minmax(0, 1fr) minmax(135px, 165px);
+  gap: 1rem;
+  align-items: center;
+  padding: 0.68rem 1rem;
+  border-bottom: 1px solid var(--strata-border);
+  cursor: pointer;
+  transition: background-color 0.15s ease, opacity 0.15s ease;
+}
+
+.strata-chart-row:last-child {
   border-bottom: none;
 }
 
-.strata-bench-table tbody tr:hover {
-  background: rgba(255, 255, 255, 0.02);
+.strata-chart-row:hover,
+.strata-chart-row:focus-visible,
+.strata-chart-row.is-pinned {
+  background: rgba(255, 255, 255, 0.025);
+  outline: none;
 }
 
-:root[data-theme='light'] .strata-bench-table tbody tr:hover {
-  background: rgba(0, 0, 0, 0.02);
+:root[data-theme='light'] .strata-chart-row:hover,
+:root[data-theme='light'] .strata-chart-row:focus-visible,
+:root[data-theme='light'] .strata-chart-row.is-pinned {
+  background: rgba(0, 0, 0, 0.025);
 }
 
-.strata-num {
+.strata-chart-row:focus-visible,
+.strata-chart-row.is-pinned {
+  box-shadow: inset 2px 0 0 var(--strata-accent);
+}
+
+.strata-chart-label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.12rem;
+  min-width: 0;
+}
+
+.strata-chart-name {
   font-family: var(--sl-font-mono);
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--sl-color-white);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.strata-chart-phase {
+  font-family: var(--sl-font-mono);
+  font-size: 0.72rem;
+  color: var(--sl-color-gray-3);
+}
+
+.strata-chart-track {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: 22px;
+}
+
+.strata-chart-gridlines {
+  position: absolute;
+  inset: -0.68rem 0;
+  pointer-events: none;
+}
+
+.strata-chart-gridlines span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--strata-border);
+  opacity: 0.7;
+}
+
+.strata-chart-gridlines span.is-baseline {
+  background: none;
+  border-left: 1px dashed var(--sl-color-gray-3);
+  opacity: 0.45;
+}
+
+.strata-chart-card[data-mode='speedup'] .strata-chart-grid-runtime {
+  display: none;
+}
+
+.strata-chart-card[data-mode='runtime'] .strata-chart-grid-speedup {
+  display: none;
+}
+
+.strata-chart-bars {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.strata-chart-bar {
+  border-radius: 3px;
+  will-change: width;
+}
+
+.strata-chart-bar-strata {
+  height: 12px;
+  width: calc(var(--speedup-pct) * 1%);
+  background: linear-gradient(90deg, var(--strata-accent-hover), var(--strata-accent));
+  transition:
+    width 650ms cubic-bezier(0.22, 1, 0.36, 1) calc(var(--row-index) * 55ms),
+    height 240ms ease;
+}
+
+.strata-chart-card[data-mode='runtime'] .strata-chart-bar-strata {
+  height: 7px;
+  width: calc(var(--runtime-pct) * 1%);
+}
+
+.strata-chart-bar-baseline {
+  height: 0;
+  width: 100%;
+  margin-top: 0;
+  opacity: 0;
+  background: var(--sl-color-gray-3);
+  transition:
+    width 650ms cubic-bezier(0.22, 1, 0.36, 1) calc(var(--row-index) * 55ms),
+    height 240ms ease,
+    margin-top 240ms ease,
+    opacity 240ms ease;
+}
+
+.strata-chart-card[data-mode='runtime'] .strata-chart-bar-baseline {
+  height: 7px;
+  margin-top: 4px;
+  opacity: 0.42;
+}
+
+:root[data-theme='light'] .strata-chart-card[data-mode='runtime'] .strata-chart-bar-baseline {
+  opacity: 0.34;
+}
+
+.strata-chart-card.is-anim-init .strata-chart-bar-strata,
+.strata-chart-card.is-anim-init .strata-chart-bar-baseline {
+  width: 0% !important;
+  transition: none !important;
+}
+
+.strata-chart-card.is-settled .strata-chart-bar-strata {
+  transition:
+    width 360ms cubic-bezier(0.22, 1, 0.36, 1) 0ms,
+    height 240ms ease 0ms;
+}
+
+.strata-chart-card.is-settled .strata-chart-bar-baseline {
+  transition:
+    width 360ms cubic-bezier(0.22, 1, 0.36, 1) 0ms,
+    height 240ms ease 0ms,
+    margin-top 240ms ease 0ms,
+    opacity 240ms ease 0ms;
+}
+
+.strata-chart-metric {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.12rem;
+  text-align: right;
   font-variant-numeric: tabular-nums;
 }
 
-.strata-speedup {
+.strata-chart-speedup {
   font-family: var(--sl-font-mono);
+  font-size: 0.88rem;
   font-weight: 700;
   color: var(--strata-accent-text);
+  line-height: 1.2;
+}
+
+.strata-chart-times {
+  font-family: var(--sl-font-mono);
+  font-size: 0.72rem;
+  color: var(--sl-color-gray-3);
+  white-space: nowrap;
+}
+
+.strata-chart-foot {
+  padding: 0.58rem 1rem;
+  background: var(--strata-surface-elevated);
+  border-top: 1px solid var(--strata-border);
+  font-size: 0.79rem;
+  line-height: 1.5;
+  color: var(--sl-color-gray-2);
+  min-height: 2.3rem;
+  display: block;
+}
+
+.strata-chart-foot-title {
+  color: var(--sl-color-white);
+  font-weight: 600;
+}
+
+.strata-chart-foot-accent {
+  color: var(--strata-accent-text);
+  font-family: var(--sl-font-mono);
+  font-weight: 600;
+}
+
+.strata-chart-foot-parity {
+  color: var(--sl-color-gray-1);
+  font-family: var(--sl-font-mono);
+}
+
+@media (max-width: 720px) {
+  .strata-chart-axis {
+    display: none;
+  }
+
+  .strata-chart-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'label metric'
+      'track track';
+    gap: 0.45rem 0.75rem;
+    padding: 0.7rem 0.85rem;
+  }
+
+  .strata-chart-label {
+    grid-area: label;
+  }
+
+  .strata-chart-metric {
+    grid-area: metric;
+  }
+
+  .strata-chart-track {
+    grid-area: track;
+  }
+
+  .strata-chart-gridlines {
+    inset: -0.25rem 0;
+  }
+
+  .strata-chart-head,
+  .strata-chart-foot {
+    padding-left: 0.85rem;
+    padding-right: 0.85rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .strata-chart-bar-strata,
+  .strata-chart-bar-baseline,
+  .strata-chart-row,
+  .strata-toggle-btn,
+  .strata-legend-baseline {
+    transition: none !important;
+  }
 }
 
 /* Grids */

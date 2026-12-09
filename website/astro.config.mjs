@@ -1,4 +1,5 @@
 // @ts-check
+import fs from 'node:fs';
 import { defineConfig, passthroughImageService } from 'astro/config';
 import starlight from '@astrojs/starlight';
 import remarkMath from 'remark-math';
@@ -51,7 +52,6 @@ function rehypeWrapTables() {
           : typeof props.className === 'string'
             ? props.className.split(/\s+/).filter(Boolean)
             : [];
-        if (classes.includes('strata-bench-table')) return child;
 
         const headers = getHeaderLabels(child);
         if (
@@ -83,6 +83,20 @@ function rehypeWrapTables() {
     transformChildren(tree);
   };
 }
+
+const referenceDirUrl = new URL('./src/content/docs/reference', import.meta.url);
+const apiReferenceSidebarItems = fs.existsSync(referenceDirUrl)
+  ? fs
+      .readdirSync(referenceDirUrl, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+      .sort((a, b) => a.localeCompare(b))
+      .map((mod) => ({
+        label: `strata.${mod}`,
+        collapsed: true,
+        autogenerate: { directory: `reference/${mod}` },
+      }))
+  : [];
 
 export default defineConfig({
   site: 'https://strata-ml.dev',
@@ -184,11 +198,17 @@ export default defineConfig({
           label: 'Concepts',
           autogenerate: { directory: 'explanation' },
         },
-        {
-          label: 'API Reference',
-          collapsed: false,
-          autogenerate: { directory: 'reference', collapsed: true },
-        },
+        apiReferenceSidebarItems.length > 0
+          ? {
+              label: 'API Reference',
+              collapsed: false,
+              items: apiReferenceSidebarItems,
+            }
+          : {
+              label: 'API Reference',
+              collapsed: false,
+              autogenerate: { directory: 'reference', collapsed: true },
+            },
       ],
     }),
   ],
