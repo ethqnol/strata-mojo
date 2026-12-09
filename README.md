@@ -54,33 +54,35 @@ pixi install
 
 ## Performance Benchmarks vs. Scikit-Learn
 
-Strata combines Mojo's compile-time metaprogramming and hardware SIMD vectorization with zero-copy memory layouts to outperform Scikit-Learn across standard workloads while guaranteeing **100% bit-for-bit mathematical parity**:
+Single-threaded **SMALL-scale** (`N = 500–50,000`) comparison against Scikit-Learn 1.9.1 / NumPy / SciPy on identical shared binary datasets (`pixi run -e bench benchmark`). Across all **68 evaluated phases**, Strata achieves **45 faster** ($\ge 1.05\times$), **5 at parity** ($0.95\text{--}1.05\times$), and **18 slower** (**1.31x** overall geometric mean; **1.00x** training geomean; **1.83x** inference geomean across 26/31 phases):
 
 | Domain | Estimator / Routine | Phase | Strata Median | Scikit-Learn Median | Speedup | Quality / Parity |
 | :--- | :--- | :---: | :---: | :---: | :---: | :--- |
-| **Trees & Ensembles**| `RandomForestRegressor` | `fit` | **616.03 ms** | 1.83 s | **2.97x faster** | Exact Parity ($R^2 = 0.91$) |
-| | `HistGradientBoostingRegressor` | `predict` | **10.05 ms** | 23.92 ms | **2.38x faster** | Exact Parity ($R^2 = 0.81$) |
-| | `DecisionTreeRegressor` | `predict` | **1.18 ms** | 1.88 ms | **1.58x faster** | Exact Parity ($R^2 = 0.89$) |
-| | `DecisionTreeClassifier` | `predict` | **341.7 µs** | 507.9 µs | **1.49x faster** | Exact Parity (`1.0000`) |
-| | `DecisionTreeClassifier` | `fit` | **17.98 ms** | 21.58 ms | **1.20x faster** | Exact Parity (`1.0000`) |
-| **Clustering** | `DBSCAN` | `predict` | **30.04 ms** | 83.34 ms | **2.77x faster** | Exact Match |
-| | `TruncatedSVD_CSR` | `fit` | **8.21 ms** | 16.22 ms | **1.98x faster** | Exact Match |
-| | `KMeans` | `fit` | **7.26 ms** | 7.14 ms | **≈ parity (1.02x)**| Exact Match |
-| **Naive Bayes** | `BernoulliNB` | `fit` | **6.55 ms** | 12.35 ms | **1.88x faster** | Exact Parity (`0.9944`) |
-| | `MultinomialNB_CSR` | `fit` | **2.30 ms** | 3.65 ms | **1.58x faster** | Exact Parity (`0.3520`) |
-| | `BernoulliNB` | `predict` | **6.85 ms** | 9.77 ms | **1.42x faster** | Exact Parity (`0.9944`) |
-| **Linear Models** | `LinearRegression` | `fit` | **3.76 ms** | 5.02 ms | **1.34x faster** | Exact Parity ($R^2 = 1.0000$) |
-| **Nearest Neighbors**| `KNeighborsClassifier` | `fit` | **616.6 µs** | 850.4 µs | **1.38x faster** | Exact Parity (`1.0000`) |
-| | `KNeighborsClassifier` | `predict` | **11.53 ms** | 14.33 ms | **1.24x faster** | Exact Parity (`1.0000`) |
-| | `NearestNeighbors` | `kneighbors` | **11.36 ms** | 13.67 ms | **1.20x faster** | Exact Match |
-| **Preprocessing** | `PolynomialFeatures` | `fit` | **769.4 µs** | 1.00 ms | **1.31x faster** | Exact Match |
-| | `StandardScaler` | `transform` | **4.14 ms** | 4.98 ms | **1.20x faster** | Exact Match |
-| | `RobustScaler` | `transform` | **4.46 ms** | 5.00 ms | **1.12x faster** | Exact Match |
-| | `MinMaxScaler` | `transform` | **4.16 ms** | 4.57 ms | **1.10x faster** | Exact Match |
-| **Linear Algebra** | `Dense_Dot_Vec` | `matvec` | **723.0 µs** | 1.02 ms | **1.41x faster** | Exact Match |
-| | `Dense_GEMM` | `matmul` | **10.30 ms** | 10.36 ms | **≈ parity (1.01x)**| Exact Match |
+| **Naive Bayes** | `GaussianNB` | `fit` | **318.5 µs** | 3.23 ms | **10.13x faster** | Exact Parity (`1.0000`) |
+| | `MultinomialNB` | `fit` | **217.2 µs** | 1.62 ms | **7.47x faster** | Exact Parity (`1.0000`) |
+| | `ComplementNB` | `fit` | **225.8 µs** | 1.58 ms | **7.01x faster** | Exact Parity (`1.0000`) |
+| | `BernoulliNB` | `fit` | **2.30 ms** | 5.97 ms | **2.60x faster** | Exact Parity (`0.9948`) |
+| **Linear Models** | `LinearRegression` | `predict` | **25.1 µs** | 141.3 µs | **5.63x faster** | Exact Parity ($R^2 = 1.0000$) |
+| | `ElasticNet` | `predict` | **24.6 µs** | 132.7 µs | **5.39x faster** | Exact Parity ($R^2 = 1.0000$) |
+| | `Lasso` | `predict` | **24.6 µs** | 121.1 µs | **4.92x faster** | Exact Parity ($R^2 = 1.0000$) |
+| | `SGDRegressor` | `predict` | **24.8 µs** | 103.6 µs | **4.17x faster** | Exact Parity ($R^2 = 1.0000$) |
+| | `LinearSVR` | `predict` | **148.4 µs** | 544.2 µs | **3.67x faster** | Exact Parity ($R^2 = 1.0000$) |
+| | `LinearRegression` | `fit` | **1.70 ms** | 2.10 ms | **1.23x faster** | Exact Parity ($R^2 = 1.0000$) |
+| **Preprocessing** | `MinMaxScaler` | `transform` | **539.9 µs** | 2.28 ms | **4.23x faster** | Exact Frobenius Norm |
+| | `PolynomialFeatures_d2` | `fit` | **126.8 µs** | 440.4 µs | **3.47x faster** | Exact Frobenius Norm |
+| | `StandardScaler` | `transform` | **988.6 µs** | 2.60 ms | **2.63x faster** | Exact Frobenius Norm |
+| | `RobustScaler` | `transform` | **1.80 ms** | 4.31 ms | **2.39x faster** | Exact Frobenius Norm |
+| **Trees & Ensembles**| `DecisionTreeClassifier` | `predict` | **57.5 µs** | 181.7 µs | **3.16x faster** | Exact Parity (`1.0000`) |
+| | `HistGradientBoostingRegressor` | `predict` | **3.97 ms** | 12.08 ms | **3.04x faster** | $R^2$: 0.815 vs 0.908 |
+| | `DecisionTreeRegressor` | `predict` | **557.2 µs** | 1.16 ms | **2.08x faster** | Exact Parity ($R^2 = 0.9063$) |
+| **Decomposition** | `TruncatedSVD_CSR` | `fit` | **3.42 ms** | 7.38 ms | **2.16x faster** | $\sum \sigma_i$: 2492.0 vs 2485.8 |
+| | `PCA` | `fit` | **294.6 µs** | 525.9 µs | **1.79x faster** | Exact Var Ratio (`0.9770`) |
+| | `PCA` | `transform` | **113.8 µs** | 170.4 µs | **1.50x faster** | Exact Var Ratio (`0.9770`) |
+| **Neighbors & Kernels**| `KNeighborsClassifier` | `fit` | **135.0 µs** | 317.9 µs | **2.36x faster** | Exact Parity (`1.0000`) |
+| | `Sparse_SpMM` | `matmul` | **237.3 µs** | 440.0 µs | **1.85x faster** | Exact Frobenius Norm |
+| | `Dense_Dot_Vec` | `matvec` | **668.2 µs** | 849.9 µs | **1.27x faster** | Exact L2 Norm (`2115.38`) |
 
-*For complete reproducible benchmark methodology, charts, and large-scale runs, see [BENCHMARK_REPORT.md](./benchmarks/results/BENCHMARK_REPORT.md).*
+*For the complete 68-benchmark results (including slower phases), methodology, and raw JSON data, see [BENCHMARK_REPORT.md](./benchmarks/results/BENCHMARK_REPORT.md).*
 
 ---
 
@@ -89,7 +91,7 @@ Strata combines Mojo's compile-time metaprogramming and hardware SIMD vectorizat
 > [!NOTE]
 > **Execution Modes**:
 > - **Pure Mojo Routines (Zero External Dependencies)**: Decision Trees, Random Forests, Gradient Boosting, SGD, Coordinate Descent (Lasso/ElasticNet), KMeans, GaussianMixture, Naive Bayes (including CategoricalNB), Scalers, Encoders, ColumnTransformer, KDTree, Metrics, Model Selection, and Serialization. Run directly with `mojo run main.mojo`.
-> - **LAPACK & BLAS Accelerated Solvers**: `LinearRegression` (analytical solvers), `Ridge`, `LogisticRegression` (GEMM-accelerated), `NearestNeighbors` / `KNeighbors` (GEMM distance matrix), `PCA`, `TruncatedSVD`, and core matrix factorizations (`svd`, `qr`, `inv`, `eigh`, `cholesky`, `solve`, `lstsq`, `gemm`). Run with `pixi run start` or pass `-Xlinker -L$CONDA_PREFIX/lib -Xlinker -llapack -Xlinker -lblas`.
+> - **LAPACK & BLAS Accelerated Solvers**: `LinearRegression` (analytical solvers), `Ridge`, `LogisticRegression` (GEMM-accelerated), `NearestNeighbors` / `KNeighbors` (GEMM distance matrix), `PCA`, `TruncatedSVD`, and core matrix factorizations (`svd`, `qr`, `inv`, `eigh`, `cholesky`, `solve`, `lstsq`, `gemm`, `syrk`). Run with `pixi run start` or pass `-Xlinker -L$CONDA_PREFIX/lib -Xlinker -llapack -Xlinker -lblas`.
 
 ### Linear Algebra & Matrix Operations
 

@@ -1,4 +1,5 @@
 from std.math import sqrt, log, exp
+from std.sys.info import simd_width_of
 from ..core.matrix import Matrix
 from ..base.estimator import Classifier
 from ..utils.validation import (
@@ -205,34 +206,113 @@ struct GaussianNB[
                     + " has zero training samples.",
                 )
 
-        var X_comp = X.cast[Self.compute_dtype]()
         var n_samples_scalar = Scalar[Self.compute_dtype](N)
+        var x_ptr = X.data.unsafe_ptr()
+        var yi_ptr = y_idx.unsafe_ptr()
+        comptime simd_w = simd_width_of[Self.compute_dtype]()
 
-        # Calculate global variance across all samples for adaptive variance smoothing
-        var col_sums = List[Scalar[Self.compute_dtype]](capacity=D)
-        for _ in range(D):
-            col_sums.append(0.0)
-
+        # Pass 1 (SIMD): Accumulate per-class feature sums directly from X
+        var class_sums = Matrix[Self.compute_dtype](K, D, 0)
+        var cs_ptr = class_sums.data.unsafe_ptr()
         for i in range(N):
+            var row_off = i * D
+            var cs_off = yi_ptr.unsafe_offset(i).unsafe_load() * D
+            var j = 0
+            while j + simd_w <= D:
+                var xv = (
+                    x_ptr.unsafe_offset(row_off + j)
+                    .unsafe_load[width=simd_w]()
+                    .cast[Self.compute_dtype]()
+                )
+                var cur = cs_ptr.unsafe_offset(cs_off + j).unsafe_load[
+                    width=simd_w
+                ]()
+                cs_ptr.unsafe_offset(cs_off + j).unsafe_store[width=simd_w](
+                    cur + xv
+                )
+                j += simd_w
+            while j < D:
+                var cur = cs_ptr.unsafe_offset(cs_off + j).unsafe_load()
+                cs_ptr.unsafe_offset(cs_off + j).unsafe_store(
+                    cur
+                    + Scalar[Self.compute_dtype](
+                        x_ptr.unsafe_offset(row_off + j).unsafe_load()
+                    )
+                )
+                j += 1
+
+        var theta = Matrix[Self.compute_dtype]._uninitialized(K, D)
+        var theta_ptr = theta.data.unsafe_ptr()
+        var global_sums = List[Scalar[Self.compute_dtype]](capacity=D)
+        global_sums.resize(D, 0)
+        var gs_ptr = global_sums.unsafe_ptr()
+
+        for k in range(K):
+            var n_k = Scalar[Self.compute_dtype](self.class_count_[k])
+            var k_off = k * D
             for j in range(D):
-                col_sums[j] += X_comp[i, j]
+                var s_kj = cs_ptr.unsafe_offset(k_off + j).unsafe_load()
+                gs_ptr.unsafe_offset(j).unsafe_store(
+                    gs_ptr.unsafe_offset(j).unsafe_load() + s_kj
+                )
+                theta_ptr.unsafe_offset(k_off + j).unsafe_store(s_kj / n_k)
 
         var col_means = List[Scalar[Self.compute_dtype]](capacity=D)
         for j in range(D):
-            col_means.append(col_sums[j] / n_samples_scalar)
+            col_means.append(
+                gs_ptr.unsafe_offset(j).unsafe_load() / n_samples_scalar
+            )
 
-        var sq_diff_sums = List[Scalar[Self.compute_dtype]](capacity=D)
-        for _ in range(D):
-            sq_diff_sums.append(0.0)
-
+        # Pass 2 (SIMD FMA): Accumulate per-class squared deviations directly from X
+        var class_sq_diffs = Matrix[Self.compute_dtype](K, D, 0)
+        var csd_ptr = class_sq_diffs.data.unsafe_ptr()
         for i in range(N):
-            for j in range(D):
-                var d = X_comp[i, j] - col_means[j]
-                sq_diff_sums[j] += d * d
+            var row_off = i * D
+            var k_off = yi_ptr.unsafe_offset(i).unsafe_load() * D
+            var j = 0
+            while j + simd_w <= D:
+                var xv = (
+                    x_ptr.unsafe_offset(row_off + j)
+                    .unsafe_load[width=simd_w]()
+                    .cast[Self.compute_dtype]()
+                )
+                var tv = theta_ptr.unsafe_offset(k_off + j).unsafe_load[
+                    width=simd_w
+                ]()
+                var diff = xv - tv
+                var cur = csd_ptr.unsafe_offset(k_off + j).unsafe_load[
+                    width=simd_w
+                ]()
+                csd_ptr.unsafe_offset(k_off + j).unsafe_store[width=simd_w](
+                    diff.fma(diff, cur)
+                )
+                j += simd_w
+            while j < D:
+                var diff = (
+                    Scalar[Self.compute_dtype](
+                        x_ptr.unsafe_offset(row_off + j).unsafe_load()
+                    )
+                    - theta_ptr.unsafe_offset(k_off + j).unsafe_load()
+                )
+                var cur = csd_ptr.unsafe_offset(k_off + j).unsafe_load()
+                csd_ptr.unsafe_offset(k_off + j).unsafe_store(cur + diff * diff)
+                j += 1
 
+        # Exact global variance via Law of Total Variance in O(K * D)
         var max_global_var: Scalar[Self.compute_dtype] = 0.0
         for j in range(D):
-            var feat_var = sq_diff_sums[j] / n_samples_scalar
+            var mu_j = col_means[j]
+            var total_ss: Scalar[Self.compute_dtype] = 0.0
+            for k in range(K):
+                var n_k = Scalar[Self.compute_dtype](self.class_count_[k])
+                var between = (
+                    theta_ptr.unsafe_offset(k * D + j).unsafe_load() - mu_j
+                )
+                total_ss += (
+                    csd_ptr.unsafe_offset(k * D + j).unsafe_load()
+                    + n_k * between * between
+                )
+            var feat_var = total_ss / n_samples_scalar
             if feat_var > max_global_var:
                 max_global_var = feat_var
 
@@ -240,27 +320,7 @@ struct GaussianNB[
         if self.epsilon_ <= 0:
             self.epsilon_ = Scalar[Self.compute_dtype](1e-9)
 
-        # Calculate per-class mean in a single cache-friendly pass over N
-        var class_sums = Matrix[Self.compute_dtype](K, D, 0)
-        for i in range(N):
-            var k = y_idx[i]
-            for j in range(D):
-                class_sums[k, j] += X_comp[i, j]
-
-        self.theta_ = Matrix[Self.compute_dtype](K, D, 0)
-        for k in range(K):
-            var n_k = Scalar[Self.compute_dtype](self.class_count_[k])
-            for j in range(D):
-                self.theta_[k, j] = class_sums[k, j] / n_k
-
-        # Calculate per-class variance in a second cache-friendly pass over N
-        var class_sq_diffs = Matrix[Self.compute_dtype](K, D, 0)
-        for i in range(N):
-            var k = y_idx[i]
-            for j in range(D):
-                var diff = X_comp[i, j] - self.theta_[k, j]
-                class_sq_diffs[k, j] += diff * diff
-
+        self.theta_ = theta^
         self.var_ = Matrix[Self.compute_dtype](K, D, 0)
         for k in range(K):
             var n_k = Scalar[Self.compute_dtype](self.class_count_[k])

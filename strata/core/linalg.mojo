@@ -1,5 +1,6 @@
 from std.ffi import external_call, c_int, c_char, c_double, c_float
 from std.math import sqrt
+from std.sys.info import simd_width_of
 from .matrix import Matrix
 from ..exceptions.errors import DimensionMismatchError, InvalidParameterError
 
@@ -71,48 +72,59 @@ struct EigResult[dtype: DType = DType.float64](Copyable, Movable):
 
 def gemm[
     dtype: DType = DType.float64
-](A: Matrix[dtype], B: Matrix[dtype]) raises -> Matrix[dtype]:
-    """Compute dense matrix product $C = A B$.
+](
+    A: Matrix[dtype],
+    B: Matrix[dtype],
+    trans_a: Bool = False,
+    trans_b: Bool = False,
+) raises -> Matrix[dtype]:
+    """Compute dense matrix product $C = \\operatorname{op}(A) \\operatorname{op}(B)$.
 
-    Hardware-vectorized with SIMD registers and scalar tail handling, supporting
-    arbitrary matrix dimensions and numeric types with zero external dependencies.
+    Uses CBLAS (`cblas_dgemm`/`cblas_sgemm`) for floating-point matrices with
+    optional zero-copy transpose flags, and SIMD blocking for integer dtypes.
 
     Args:
-        A: Left matrix of shape $(M, K)$.
-        B: Right matrix of shape $(K, N)$.
+        A: Left matrix of shape $(M, K)$ (or $(K, M)$ when `trans_a=True`).
+        B: Right matrix of shape $(K, N)$ (or $(N, K)$ when `trans_b=True`).
+        trans_a: If True, use $A^T$ instead of $A$. Default False.
+        trans_b: If True, use $B^T$ instead of $B$. Default False.
 
     Returns:
         Matrix[dtype]: Output matrix product $C$ of shape $(M, N)$.
 
     Raises:
-        DimensionMismatchError: If `A.cols != B.rows`.
+        DimensionMismatchError: If inner dimensions of $\\operatorname{op}(A)$ and $\\operatorname{op}(B)$ do not match.
     """
 
-    if A.cols != B.rows:
+    var M = A.cols if trans_a else A.rows
+    var K_A = A.rows if trans_a else A.cols
+    var K_B = B.cols if trans_b else B.rows
+    var N = B.rows if trans_b else B.cols
+
+    if K_A != K_B:
         raise DimensionMismatchError.error(
-            "A.cols == B.rows",
-            "A("
-            + String(A.rows)
+            "op(A).cols == op(B).rows",
+            "op(A)("
+            + String(M)
             + "x"
-            + String(A.cols)
-            + ") @ B("
-            + String(B.rows)
+            + String(K_A)
+            + ") @ op(B)("
+            + String(K_B)
             + "x"
-            + String(B.cols)
+            + String(N)
             + ")",
             "gemm",
         )
 
-    var M = A.rows
-    var K = A.cols
-    var N = B.cols
-
-    var C = Matrix[dtype].zeros(M, N)
+    var K = K_A
+    if M == 0 or N == 0 or K == 0:
+        return Matrix[dtype].zeros(M, N)
 
     comptime if dtype == DType.float64:
+        var C = Matrix[dtype]._uninitialized(M, N)
         var layout: c_int = 101  # CblasRowMajor
-        var transa: c_int = 111  # CblasNoTrans
-        var transb: c_int = 111  # CblasNoTrans
+        var transa: c_int = 112 if trans_a else 111
+        var transb: c_int = 112 if trans_b else 111
         var a_ptr = Pointer[Scalar[dtype], origin_of(A.data)](
             A.data.unsafe_ptr()
         )
@@ -148,17 +160,19 @@ def gemm[
             c_int(K),
             c_double(1.0),
             a_ptr,
-            c_int(K),
+            c_int(A.cols),
             b_ptr,
-            c_int(N),
+            c_int(B.cols),
             c_double(0.0),
             c_ptr,
             c_int(N),
         )
+        return C^
     elif dtype == DType.float32:
+        var C = Matrix[dtype]._uninitialized(M, N)
         var layout: c_int = 101  # CblasRowMajor
-        var transa: c_int = 111  # CblasNoTrans
-        var transb: c_int = 111  # CblasNoTrans
+        var transa: c_int = 112 if trans_a else 111
+        var transb: c_int = 112 if trans_b else 111
         var a_ptr = Pointer[Scalar[dtype], origin_of(A.data)](
             A.data.unsafe_ptr()
         )
@@ -194,66 +208,274 @@ def gemm[
             c_int(K),
             c_float(1.0),
             a_ptr,
-            c_int(K),
+            c_int(A.cols),
             b_ptr,
-            c_int(N),
+            c_int(B.cols),
             c_float(0.0),
             c_ptr,
             c_int(N),
         )
+        return C^
     else:
-        comptime simd_width = 4 if dtype == DType.float64 else 8
-
+        comptime simd_width = simd_width_of[dtype]()
+        var C = Matrix[dtype].zeros(M, N)
+        var a_ptr = A.data.unsafe_ptr()
         var b_ptr = B.data.unsafe_ptr()
         var c_ptr = C.data.unsafe_ptr()
 
-        var M_B = 64
-        var K_B = 64
-        var N_B = 64
+        if not trans_a and not trans_b:
+            var M_B = 64
+            var K_B = 64
+            var N_B = 64
 
-        for i0 in range(0, M, M_B):
-            var i_max = min(i0 + M_B, M)
-            for k0 in range(0, K, K_B):
-                var k_max = min(k0 + K_B, K)
-                for j0 in range(0, N, N_B):
-                    var j_max = min(j0 + N_B, N)
+            for i0 in range(0, M, M_B):
+                var i_max = min(i0 + M_B, M)
+                for k0 in range(0, K, K_B):
+                    var k_max = min(k0 + K_B, K)
+                    for j0 in range(0, N, N_B):
+                        var j_max = min(j0 + N_B, N)
 
-                    for i in range(i0, i_max):
-                        var c_offset = i * N
-                        for k in range(k0, k_max):
-                            var a_ik = A[i, k]
-                            if a_ik == 0:
-                                continue
-                            var b_offset = k * N
-
-                            var j = j0
-                            while j + simd_width <= j_max:
-                                var b_simd = b_ptr.unsafe_offset(
-                                    b_offset + j
-                                ).unsafe_load[width=simd_width]()
-                                var c_simd = c_ptr.unsafe_offset(
-                                    c_offset + j
-                                ).unsafe_load[width=simd_width]()
-                                var res_simd = c_simd + a_ik * b_simd
-                                c_ptr.unsafe_offset(c_offset + j).unsafe_store(
-                                    res_simd
-                                )
-                                j += simd_width
-
-                            while j < j_max:
-                                var cur = c_ptr.unsafe_offset(
-                                    c_offset + j
+                        for i in range(i0, i_max):
+                            var c_offset = i * N
+                            var a_row_off = i * K
+                            for k in range(k0, k_max):
+                                var a_ik = a_ptr.unsafe_offset(
+                                    a_row_off + k
                                 ).unsafe_load()
-                                c_ptr.unsafe_offset(c_offset + j).unsafe_store(
-                                    cur
-                                    + a_ik
-                                    * b_ptr.unsafe_offset(
-                                        b_offset + j
-                                    ).unsafe_load()
-                                )
-                                j += 1
+                                if a_ik == 0:
+                                    continue
+                                var b_offset = k * N
 
-    return C^
+                                var j = j0
+                                while j + simd_width <= j_max:
+                                    var b_simd = b_ptr.unsafe_offset(
+                                        b_offset + j
+                                    ).unsafe_load[width=simd_width]()
+                                    var c_simd = c_ptr.unsafe_offset(
+                                        c_offset + j
+                                    ).unsafe_load[width=simd_width]()
+                                    c_ptr.unsafe_offset(
+                                        c_offset + j
+                                    ).unsafe_store[width=simd_width](
+                                        c_simd + a_ik * b_simd
+                                    )
+                                    j += simd_width
+
+                                while j < j_max:
+                                    var cur = c_ptr.unsafe_offset(
+                                        c_offset + j
+                                    ).unsafe_load()
+                                    c_ptr.unsafe_offset(
+                                        c_offset + j
+                                    ).unsafe_store(
+                                        cur
+                                        + a_ik
+                                        * b_ptr.unsafe_offset(
+                                            b_offset + j
+                                        ).unsafe_load()
+                                    )
+                                    j += 1
+        elif not trans_a and trans_b:
+            for i in range(M):
+                var a_row = i * K
+                var c_row = i * N
+                for j in range(N):
+                    var b_row = j * K
+                    var acc_v = SIMD[dtype, simd_width](0)
+                    var k = 0
+                    while k + simd_width <= K:
+                        var av = a_ptr.unsafe_offset(a_row + k).unsafe_load[
+                            width=simd_width
+                        ]()
+                        var bv = b_ptr.unsafe_offset(b_row + k).unsafe_load[
+                            width=simd_width
+                        ]()
+                        acc_v += av * bv
+                        k += simd_width
+                    var acc: Scalar[dtype] = acc_v.reduce_add()
+                    while k < K:
+                        acc += (
+                            a_ptr.unsafe_offset(a_row + k).unsafe_load()
+                            * b_ptr.unsafe_offset(b_row + k).unsafe_load()
+                        )
+                        k += 1
+                    c_ptr.unsafe_offset(c_row + j).unsafe_store(acc)
+        elif trans_a and not trans_b:
+            for k in range(K):
+                var a_row = k * M
+                var b_row = k * N
+                for i in range(M):
+                    var a_ki = a_ptr.unsafe_offset(a_row + i).unsafe_load()
+                    if a_ki == 0:
+                        continue
+                    var c_row = i * N
+                    var a_vec = SIMD[dtype, simd_width](a_ki)
+                    var j = 0
+                    while j + simd_width <= N:
+                        var bv = b_ptr.unsafe_offset(b_row + j).unsafe_load[
+                            width=simd_width
+                        ]()
+                        var cv = c_ptr.unsafe_offset(c_row + j).unsafe_load[
+                            width=simd_width
+                        ]()
+                        c_ptr.unsafe_offset(c_row + j).unsafe_store[
+                            width=simd_width
+                        ](cv + a_vec * bv)
+                        j += simd_width
+                    while j < N:
+                        var cur = c_ptr.unsafe_offset(c_row + j).unsafe_load()
+                        c_ptr.unsafe_offset(c_row + j).unsafe_store(
+                            cur
+                            + a_ki
+                            * b_ptr.unsafe_offset(b_row + j).unsafe_load()
+                        )
+                        j += 1
+        else:
+            for i in range(M):
+                var c_row = i * N
+                for j in range(N):
+                    var b_row = j * K
+                    var acc: Scalar[dtype] = 0
+                    for k in range(K):
+                        acc += (
+                            a_ptr.unsafe_offset(k * M + i).unsafe_load()
+                            * b_ptr.unsafe_offset(b_row + k).unsafe_load()
+                        )
+                    c_ptr.unsafe_offset(c_row + j).unsafe_store(acc)
+
+        return C^
+
+
+def syrk[
+    dtype: DType = DType.float64
+](A: Matrix[dtype], trans: Bool = True) raises -> Matrix[dtype]:
+    """Compute symmetric Gram matrix $C = A^T A$ or $C = A A^T$.
+
+    Uses CBLAS symmetric rank-$k$ update (`cblas_dsyrk`/`cblas_ssyrk`) for
+    floating-point matrices, cutting memory reads and FLOPs in half compared
+    to full `gemm`, and mirrors the computed triangle into a full symmetric matrix.
+
+    Parameters:
+        dtype: Matrix element data type. Default DType.float64.
+
+    Args:
+        A: Input matrix of shape $(M, N)$.
+        trans: If True, compute $A^T A$ of shape $(N, N)$; if False, compute $A A^T$ of shape $(M, M)$. Default True.
+
+    Returns:
+        Matrix[dtype]: Symmetric positive semi-definite matrix of shape $(N, N)$ or $(M, M)$.
+
+    Raises:
+        DimensionMismatchError: Never raised directly; propagates allocation errors if any.
+
+    Examples:
+        ```mojo
+        from strata.core import Matrix, syrk
+
+        var X = Matrix[DType.float64](100, 10, fill=1.0)
+        var XtX = syrk(X, trans=True)
+        ```
+    """
+    var n = A.cols if trans else A.rows
+    var k = A.rows if trans else A.cols
+
+    if n == 0 or k == 0:
+        return Matrix[dtype].zeros(n, n)
+
+    comptime if dtype == DType.float64:
+        var C = Matrix[dtype]._uninitialized(n, n)
+        var layout: c_int = 101  # CblasRowMajor
+        var uplo: c_int = 121  # CblasUpper
+        var trans_flag: c_int = 112 if trans else 111
+        var a_ptr = Pointer[Scalar[dtype], origin_of(A.data)](
+            A.data.unsafe_ptr()
+        )
+        var c_ptr = Pointer[Scalar[dtype], origin_of(C.data)](
+            C.data.unsafe_ptr()
+        )
+        external_call[
+            "cblas_dsyrk",
+            NoneType,
+            c_int,
+            c_int,
+            c_int,
+            c_int,
+            c_int,
+            c_double,
+            Pointer[Scalar[dtype], origin_of(A.data)],
+            c_int,
+            c_double,
+            Pointer[Scalar[dtype], origin_of(C.data)],
+            c_int,
+        ](
+            layout,
+            uplo,
+            trans_flag,
+            c_int(n),
+            c_int(k),
+            c_double(1.0),
+            a_ptr,
+            c_int(A.cols),
+            c_double(0.0),
+            c_ptr,
+            c_int(n),
+        )
+        var raw_c = C.data.unsafe_ptr()
+        for i in range(n):
+            var row_off = i * n
+            for j in range(i + 1, n):
+                raw_c.unsafe_offset(j * n + i).unsafe_store(
+                    raw_c.unsafe_offset(row_off + j).unsafe_load()
+                )
+        return C^
+    elif dtype == DType.float32:
+        var C = Matrix[dtype]._uninitialized(n, n)
+        var layout: c_int = 101  # CblasRowMajor
+        var uplo: c_int = 121  # CblasUpper
+        var trans_flag: c_int = 112 if trans else 111
+        var a_ptr = Pointer[Scalar[dtype], origin_of(A.data)](
+            A.data.unsafe_ptr()
+        )
+        var c_ptr = Pointer[Scalar[dtype], origin_of(C.data)](
+            C.data.unsafe_ptr()
+        )
+        external_call[
+            "cblas_ssyrk",
+            NoneType,
+            c_int,
+            c_int,
+            c_int,
+            c_int,
+            c_int,
+            c_float,
+            Pointer[Scalar[dtype], origin_of(A.data)],
+            c_int,
+            c_float,
+            Pointer[Scalar[dtype], origin_of(C.data)],
+            c_int,
+        ](
+            layout,
+            uplo,
+            trans_flag,
+            c_int(n),
+            c_int(k),
+            c_float(1.0),
+            a_ptr,
+            c_int(A.cols),
+            c_float(0.0),
+            c_ptr,
+            c_int(n),
+        )
+        var raw_c = C.data.unsafe_ptr()
+        for i in range(n):
+            var row_off = i * n
+            for j in range(i + 1, n):
+                raw_c.unsafe_offset(j * n + i).unsafe_store(
+                    raw_c.unsafe_offset(row_off + j).unsafe_load()
+                )
+        return C^
+    else:
+        return gemm[dtype](A, A, trans_a=trans, trans_b=not trans)
 
 
 def dense_dot_vec[
@@ -262,77 +484,172 @@ def dense_dot_vec[
     A: Matrix[dtype],
     x: List[Scalar[dtype]],
     bias: Scalar[dtype] = 0,
+    trans_a: Bool = False,
 ) raises -> List[Scalar[dtype]]:
-    """Dense matrix-vector product: y = A @ x + bias.
+    """Dense matrix-vector product: $y = \\operatorname{op}(A) x + \\text{bias}$.
 
-    Hardware-vectorized with SIMD registers, dual-row register tiling, and horizontal reduction.
+    Pure-Mojo hardware-vectorized kernel using full native SIMD registers,
+    4-row register tiling with FMA instructions, and optional zero-copy transpose.
     """
-    if A.cols != len(x):
+    var expected_x_len = A.rows if trans_a else A.cols
+    if expected_x_len != len(x):
         raise DimensionMismatchError.error(
-            "len(x) == " + String(A.cols),
+            "len(x) == " + String(expected_x_len),
             "len(x) == " + String(len(x)),
             "dense_dot_vec",
         )
 
-    var res = List[Scalar[dtype]](capacity=A.rows)
-    comptime simd_width = 4 if dtype == DType.float64 else 8
-
+    comptime simd_width = simd_width_of[dtype]()
     var a_ptr = A.data.unsafe_ptr()
     var x_ptr = x.unsafe_ptr()
-    var n_cols = A.cols
     var n_rows = A.rows
+    var n_cols = A.cols
 
-    for r in range(0, n_rows - 1, 2):
-        var r0_offset = r * n_cols
-        var r1_offset = (r + 1) * n_cols
-        var sum0 = SIMD[dtype, simd_width](0)
-        var sum1 = SIMD[dtype, simd_width](0)
-        var c = 0
-        while c + simd_width <= n_cols:
-            var x_simd = x_ptr.unsafe_offset(c).unsafe_load[width=simd_width]()
-            var a0_simd = a_ptr.unsafe_offset(r0_offset + c).unsafe_load[
-                width=simd_width
-            ]()
-            var a1_simd = a_ptr.unsafe_offset(r1_offset + c).unsafe_load[
-                width=simd_width
-            ]()
-            sum0 += a0_simd * x_simd
-            sum1 += a1_simd * x_simd
-            c += simd_width
+    if trans_a:
+        var res = List[Scalar[dtype]](capacity=n_cols)
+        if n_cols == 0:
+            return res^
+        res.resize(n_cols, bias)
+        var res_ptr = res.unsafe_ptr()
 
-        var row_sum0: Scalar[dtype] = sum0.reduce_add()
-        var row_sum1: Scalar[dtype] = sum1.reduce_add()
-        while c < n_cols:
-            var x_val = x_ptr.unsafe_offset(c).unsafe_load()
-            row_sum0 += a_ptr.unsafe_offset(r0_offset + c).unsafe_load() * x_val
-            row_sum1 += a_ptr.unsafe_offset(r1_offset + c).unsafe_load() * x_val
-            c += 1
+        for r in range(n_rows):
+            var xr = x_ptr.unsafe_offset(r).unsafe_load()
+            if xr == 0:
+                continue
+            var row_off = r * n_cols
+            var xr_vec = SIMD[dtype, simd_width](xr)
+            var c = 0
+            while c + simd_width <= n_cols:
+                var a_vec = a_ptr.unsafe_offset(row_off + c).unsafe_load[
+                    width=simd_width
+                ]()
+                var cur = res_ptr.unsafe_offset(c).unsafe_load[
+                    width=simd_width
+                ]()
+                res_ptr.unsafe_offset(c).unsafe_store[width=simd_width](
+                    a_vec.fma(xr_vec, cur)
+                )
+                c += simd_width
+            while c < n_cols:
+                var cur = res_ptr.unsafe_offset(c).unsafe_load()
+                res_ptr.unsafe_offset(c).unsafe_store(
+                    cur + a_ptr.unsafe_offset(row_off + c).unsafe_load() * xr
+                )
+                c += 1
+        return res^
 
-        res.append(row_sum0 + bias)
-        res.append(row_sum1 + bias)
+    var res = List[Scalar[dtype]](capacity=n_rows)
+    if n_rows == 0:
+        return res^
+    res.resize(unsafe_uninit_length=n_rows)
+    var res_ptr = res.unsafe_ptr()
 
-    if n_rows % 2 == 1:
-        var r = n_rows - 1
-        var row_offset = r * n_cols
+    var r = 0
+    if n_cols < 32:
+        while r + 4 <= n_rows:
+            var r0_off = r * n_cols
+            var r1_off = (r + 1) * n_cols
+            var r2_off = (r + 2) * n_cols
+            var r3_off = (r + 3) * n_cols
+            var sum0 = SIMD[dtype, simd_width](0)
+            var sum1 = SIMD[dtype, simd_width](0)
+            var sum2 = SIMD[dtype, simd_width](0)
+            var sum3 = SIMD[dtype, simd_width](0)
+            var c = 0
+            while c + simd_width <= n_cols:
+                var x_simd = x_ptr.unsafe_offset(c).unsafe_load[
+                    width=simd_width
+                ]()
+                var a0 = a_ptr.unsafe_offset(r0_off + c).unsafe_load[
+                    width=simd_width
+                ]()
+                var a1 = a_ptr.unsafe_offset(r1_off + c).unsafe_load[
+                    width=simd_width
+                ]()
+                var a2 = a_ptr.unsafe_offset(r2_off + c).unsafe_load[
+                    width=simd_width
+                ]()
+                var a3 = a_ptr.unsafe_offset(r3_off + c).unsafe_load[
+                    width=simd_width
+                ]()
+                sum0 = a0.fma(x_simd, sum0)
+                sum1 = a1.fma(x_simd, sum1)
+                sum2 = a2.fma(x_simd, sum2)
+                sum3 = a3.fma(x_simd, sum3)
+                c += simd_width
+
+            var row_sum0: Scalar[dtype] = sum0.reduce_add()
+            var row_sum1: Scalar[dtype] = sum1.reduce_add()
+            var row_sum2: Scalar[dtype] = sum2.reduce_add()
+            var row_sum3: Scalar[dtype] = sum3.reduce_add()
+            while c < n_cols:
+                var xv = x_ptr.unsafe_offset(c).unsafe_load()
+                row_sum0 += a_ptr.unsafe_offset(r0_off + c).unsafe_load() * xv
+                row_sum1 += a_ptr.unsafe_offset(r1_off + c).unsafe_load() * xv
+                row_sum2 += a_ptr.unsafe_offset(r2_off + c).unsafe_load() * xv
+                row_sum3 += a_ptr.unsafe_offset(r3_off + c).unsafe_load() * xv
+                c += 1
+
+            res_ptr.unsafe_offset(r).unsafe_store(row_sum0 + bias)
+            res_ptr.unsafe_offset(r + 1).unsafe_store(row_sum1 + bias)
+            res_ptr.unsafe_offset(r + 2).unsafe_store(row_sum2 + bias)
+            res_ptr.unsafe_offset(r + 3).unsafe_store(row_sum3 + bias)
+            r += 4
+    else:
+        while r + 2 <= n_rows:
+            var r0_off = r * n_cols
+            var r1_off = (r + 1) * n_cols
+            var sum0 = SIMD[dtype, simd_width](0)
+            var sum1 = SIMD[dtype, simd_width](0)
+            var c = 0
+            while c + simd_width <= n_cols:
+                var x_simd = x_ptr.unsafe_offset(c).unsafe_load[
+                    width=simd_width
+                ]()
+                var a0 = a_ptr.unsafe_offset(r0_off + c).unsafe_load[
+                    width=simd_width
+                ]()
+                var a1 = a_ptr.unsafe_offset(r1_off + c).unsafe_load[
+                    width=simd_width
+                ]()
+                sum0 = a0.fma(x_simd, sum0)
+                sum1 = a1.fma(x_simd, sum1)
+                c += simd_width
+
+            var row_sum0: Scalar[dtype] = sum0.reduce_add()
+            var row_sum1: Scalar[dtype] = sum1.reduce_add()
+            while c < n_cols:
+                var xv = x_ptr.unsafe_offset(c).unsafe_load()
+                row_sum0 += a_ptr.unsafe_offset(r0_off + c).unsafe_load() * xv
+                row_sum1 += a_ptr.unsafe_offset(r1_off + c).unsafe_load() * xv
+                c += 1
+
+            res_ptr.unsafe_offset(r).unsafe_store(row_sum0 + bias)
+            res_ptr.unsafe_offset(r + 1).unsafe_store(row_sum1 + bias)
+            r += 2
+
+    while r < n_rows:
+        var row_off = r * n_cols
         var sum_simd = SIMD[dtype, simd_width](0)
         var c = 0
         while c + simd_width <= n_cols:
-            var a_simd = a_ptr.unsafe_offset(row_offset + c).unsafe_load[
+            var a_simd = a_ptr.unsafe_offset(row_off + c).unsafe_load[
                 width=simd_width
             ]()
             var x_simd = x_ptr.unsafe_offset(c).unsafe_load[width=simd_width]()
-            sum_simd += a_simd * x_simd
+            sum_simd = a_simd.fma(x_simd, sum_simd)
             c += simd_width
 
         var row_sum: Scalar[dtype] = sum_simd.reduce_add()
         while c < n_cols:
             row_sum += (
-                a_ptr.unsafe_offset(row_offset + c).unsafe_load()
+                a_ptr.unsafe_offset(row_off + c).unsafe_load()
                 * x_ptr.unsafe_offset(c).unsafe_load()
             )
             c += 1
 
-        res.append(row_sum + bias)
+        res_ptr.unsafe_offset(r).unsafe_store(row_sum + bias)
+        r += 1
 
     return res^
 
@@ -1061,7 +1378,8 @@ def inv[dtype: DType = DType.float64](A: Matrix[dtype]) raises -> Matrix[dtype]:
 def norm[
     dtype: DType = DType.float64
 ](A: Matrix[dtype], ord: String = "fro") raises -> Float64:
-    """Computes the Frobenius matrix norm: ||A||_F = sqrt(sum(A_ij^2))."""
+    """Computes the Frobenius matrix norm $\\|A\\|_F = \\sqrt{\\sum_{i,j} A_{ij}^2}$.
+    """
     if ord != "fro":
         raise InvalidParameterError.error("ord", "Only 'fro' is supported")
 

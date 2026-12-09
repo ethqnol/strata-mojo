@@ -1,4 +1,5 @@
 from std.math import sqrt, floor
+from std.sys.info import simd_width_of
 from ..base.estimator import Transformer
 from ..core.matrix import Matrix
 from ..core.dataset import Dataset
@@ -142,7 +143,7 @@ struct StandardScaler[compute_dtype: DType = DType.float64](
             )
         check_array[in_dtype](X)
 
-        var res = Matrix[in_dtype](X.rows, X.cols, 0)
+        var res = Matrix[in_dtype]._uninitialized(X.rows, X.cols)
         var n_rows = X.rows
         var n_cols = X.cols
 
@@ -160,7 +161,7 @@ struct StandardScaler[compute_dtype: DType = DType.float64](
             shift_factor.append(m)
 
         comptime if in_dtype == Self.compute_dtype:
-            comptime simd_w = 4 if in_dtype == DType.float64 else 8
+            comptime simd_w = simd_width_of[in_dtype]()
             var x_ptr = X.data.unsafe_ptr()
             var res_ptr = res.data.unsafe_ptr()
             var scale_ptr = scale_factor.unsafe_ptr()
@@ -181,7 +182,7 @@ struct StandardScaler[compute_dtype: DType = DType.float64](
                     var m_simd = shift_ptr.unsafe_offset(c).unsafe_load[
                         width=simd_w
                     ]()
-                    var out_simd = (x_simd * s_simd - m_simd).cast[in_dtype]()
+                    var out_simd = x_simd.fma(s_simd, -m_simd).cast[in_dtype]()
                     res_ptr.unsafe_offset(row_offset + c).unsafe_store(out_simd)
                     c += simd_w
 
@@ -429,12 +430,12 @@ struct MinMaxScaler[compute_dtype: DType = DType.float64](
                 "MinMaxScaler.transform",
             )
 
-        var res = Matrix[in_dtype](X.rows, X.cols, 0)
+        var res = Matrix[in_dtype]._uninitialized(X.rows, X.cols)
         var n_rows = X.rows
         var n_cols = X.cols
 
         comptime if in_dtype == Self.compute_dtype:
-            comptime simd_w = 4 if in_dtype == DType.float64 else 8
+            comptime simd_w = simd_width_of[in_dtype]()
             var x_ptr = X.data.unsafe_ptr()
             var res_ptr = res.data.unsafe_ptr()
             var scale_ptr = self.scale_.unsafe_ptr()
@@ -456,7 +457,7 @@ struct MinMaxScaler[compute_dtype: DType = DType.float64](
                         var m_simd = min_ptr.unsafe_offset(c).unsafe_load[
                             width=simd_w
                         ]()
-                        var out_simd = (x_simd * s_simd + m_simd).cast[
+                        var out_simd = x_simd.fma(s_simd, m_simd).cast[
                             in_dtype
                         ]()
                         res_ptr.unsafe_offset(row_offset + c).unsafe_store(
@@ -558,7 +559,7 @@ struct MinMaxScaler[compute_dtype: DType = DType.float64](
                 "MinMaxScaler.inverse_transform",
             )
 
-        var res = Matrix[in_dtype](X.rows, X.cols, 0)
+        var res = Matrix[in_dtype]._uninitialized(X.rows, X.cols)
         for r in range(X.rows):
             for c in range(X.cols):
                 var val = (
@@ -787,7 +788,7 @@ struct RobustScaler[compute_dtype: DType = DType.float64](
                 "RobustScaler.transform",
             )
 
-        var res = Matrix[in_dtype](X.rows, X.cols, 0)
+        var res = Matrix[in_dtype]._uninitialized(X.rows, X.cols)
         var n_rows = X.rows
         var n_cols = X.cols
 
@@ -805,7 +806,7 @@ struct RobustScaler[compute_dtype: DType = DType.float64](
             shift_factor.append(m)
 
         comptime if in_dtype == Self.compute_dtype:
-            comptime simd_w = 4 if in_dtype == DType.float64 else 8
+            comptime simd_w = simd_width_of[in_dtype]()
             var x_ptr = X.data.unsafe_ptr()
             var res_ptr = res.data.unsafe_ptr()
             var scale_ptr = scale_factor.unsafe_ptr()
@@ -826,7 +827,7 @@ struct RobustScaler[compute_dtype: DType = DType.float64](
                     var m_simd = shift_ptr.unsafe_offset(c).unsafe_load[
                         width=simd_w
                     ]()
-                    var out_simd = (x_simd * s_simd - m_simd).cast[in_dtype]()
+                    var out_simd = x_simd.fma(s_simd, -m_simd).cast[in_dtype]()
                     res_ptr.unsafe_offset(row_offset + c).unsafe_store(out_simd)
                     c += simd_w
 
@@ -902,7 +903,7 @@ struct RobustScaler[compute_dtype: DType = DType.float64](
                 "RobustScaler.inverse_transform",
             )
 
-        var res = Matrix[in_dtype](X.rows, X.cols, 0)
+        var res = Matrix[in_dtype]._uninitialized(X.rows, X.cols)
         for r in range(X.rows):
             for c in range(X.cols):
                 var val = Scalar[Self.compute_dtype](X[r, c])

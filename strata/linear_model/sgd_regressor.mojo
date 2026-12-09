@@ -1,4 +1,5 @@
 from std.math import abs, sqrt
+from std.sys.info import simd_width_of
 from ..core.matrix import Matrix
 from ..core.linalg import dense_dot_vec
 from ..base.estimator import Regressor
@@ -233,7 +234,7 @@ struct SGDRegressor[
             if self.alpha > 0 and self.eta0 > 0:
                 t0 = Scalar[Self.compute_dtype](1.0) / (self.alpha * self.eta0)
 
-        comptime simd_width = 4 if Self.compute_dtype == DType.float64 else 8
+        comptime simd_width = simd_width_of[Self.compute_dtype]()
         var x_ptr = X_comp.data.unsafe_ptr()
         var w_ptr = w.unsafe_ptr()
 

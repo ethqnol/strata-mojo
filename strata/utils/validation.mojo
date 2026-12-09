@@ -1,4 +1,5 @@
 from std.math import isnan, isinf
+from std.sys.info import simd_width_of
 from ..core.matrix import Matrix
 from ..exceptions.errors import (
     NotFittedError,
@@ -42,13 +43,48 @@ def check_array[
     if force_all_finite:
         comptime if dtype.is_floating_point():
             var total = X.rows * X.cols
-            for i in range(total):
-                var val = X.data[i]
+            var ptr = X.data.unsafe_ptr()
+            comptime simd_w = simd_width_of[dtype]()
+            var i = 0
+            while i + 4 * simd_w <= total:
+                var v0 = ptr.unsafe_offset(i).unsafe_load[width=simd_w]()
+                var v1 = ptr.unsafe_offset(i + simd_w).unsafe_load[
+                    width=simd_w
+                ]()
+                var v2 = ptr.unsafe_offset(i + 2 * simd_w).unsafe_load[
+                    width=simd_w
+                ]()
+                var v3 = ptr.unsafe_offset(i + 3 * simd_w).unsafe_load[
+                    width=simd_w
+                ]()
+                var bad = (
+                    (isnan(v0) | isinf(v0))
+                    | (isnan(v1) | isinf(v1))
+                    | (isnan(v2) | isinf(v2))
+                    | (isnan(v3) | isinf(v3))
+                )
+                if bad.reduce_or():
+                    raise InvalidParameterError.error(
+                        "Input contains NaN or infinity",
+                        "check_array",
+                    )
+                i += 4 * simd_w
+            while i + simd_w <= total:
+                var v = ptr.unsafe_offset(i).unsafe_load[width=simd_w]()
+                if (isnan(v) | isinf(v)).reduce_or():
+                    raise InvalidParameterError.error(
+                        "Input contains NaN or infinity",
+                        "check_array",
+                    )
+                i += simd_w
+            while i < total:
+                var val = ptr.unsafe_offset(i).unsafe_load()
                 if isnan(val) or isinf(val):
                     raise InvalidParameterError.error(
                         "Input contains NaN or infinity",
                         "check_array",
                     )
+                i += 1
 
 
 def check_X_y[
@@ -67,29 +103,62 @@ def check_X_y[
         )
     if force_all_finite:
         comptime if target_dtype.is_floating_point():
-            for i in range(len(y)):
-                var val = y[i]
+            var total = len(y)
+            var ptr = y.unsafe_ptr()
+            comptime simd_w = simd_width_of[target_dtype]()
+            var i = 0
+            while i + simd_w <= total:
+                var v = ptr.unsafe_offset(i).unsafe_load[width=simd_w]()
+                if (isnan(v) | isinf(v)).reduce_or():
+                    raise InvalidParameterError.error(
+                        "Target y contains NaN or infinity",
+                        "check_X_y",
+                    )
+                i += simd_w
+            while i < total:
+                var val = ptr.unsafe_offset(i).unsafe_load()
                 if isnan(val) or isinf(val):
                     raise InvalidParameterError.error(
                         "Target y contains NaN or infinity",
                         "check_X_y",
                     )
+                i += 1
 
 
 def check_finite[
     dtype: DType
 ](values: List[Scalar[dtype]], name: String, caller: String) raises:
     """Rejects NaN and infinite entries in a target or prediction list."""
-    for i in range(len(values)):
-        var v = Float64(values[i])
-        if isnan(v):
-            raise InvalidParameterError.error(
-                name, caller + " does not accept NaN values"
-            )
-        if isinf(v):
-            raise InvalidParameterError.error(
-                name, caller + " does not accept infinite values"
-            )
+    comptime if dtype.is_floating_point():
+        var total = len(values)
+        var ptr = values.unsafe_ptr()
+        comptime simd_w = simd_width_of[dtype]()
+        var i = 0
+        while i + simd_w <= total:
+            var v = ptr.unsafe_offset(i).unsafe_load[width=simd_w]()
+            if (isnan(v) | isinf(v)).reduce_or():
+                for j in range(i, i + simd_w):
+                    var val = ptr.unsafe_offset(j).unsafe_load()
+                    if isnan(val):
+                        raise InvalidParameterError.error(
+                            name, caller + " does not accept NaN values"
+                        )
+                    if isinf(val):
+                        raise InvalidParameterError.error(
+                            name, caller + " does not accept infinite values"
+                        )
+            i += simd_w
+        while i < total:
+            var val = ptr.unsafe_offset(i).unsafe_load()
+            if isnan(val):
+                raise InvalidParameterError.error(
+                    name, caller + " does not accept NaN values"
+                )
+            if isinf(val):
+                raise InvalidParameterError.error(
+                    name, caller + " does not accept infinite values"
+                )
+            i += 1
 
 
 def check_consistent_length[

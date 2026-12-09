@@ -18,6 +18,72 @@ const legacyHashRedirectScript = `(function () {
   window.location.replace('/' + docPath + '/' + anchor);
 })();`;
 
+function getText(node) {
+  if (!node) return '';
+  if (node.type === 'text') return node.value || '';
+  if (!Array.isArray(node.children)) return '';
+  return node.children.map(getText).join('');
+}
+
+function getHeaderLabels(tableNode) {
+  const thead = (tableNode.children || []).find(
+    (c) => c && c.type === 'element' && c.tagName === 'thead'
+  );
+  if (!thead) return [];
+  const headerRow = (thead.children || []).find(
+    (c) => c && c.type === 'element' && c.tagName === 'tr'
+  );
+  if (!headerRow) return [];
+  return (headerRow.children || [])
+    .filter((c) => c && c.type === 'element' && c.tagName === 'th')
+    .map((th) => getText(th).trim().toLowerCase());
+}
+
+function rehypeWrapTables() {
+  function transformChildren(parent) {
+    if (!parent || !Array.isArray(parent.children)) return;
+    parent.children = parent.children.map((child) => {
+      if (!child || child.type !== 'element') return child;
+      if (child.tagName === 'table') {
+        const props = child.properties || (child.properties = {});
+        const classes = Array.isArray(props.className)
+          ? [...props.className]
+          : typeof props.className === 'string'
+            ? props.className.split(/\s+/).filter(Boolean)
+            : [];
+        if (classes.includes('strata-bench-table')) return child;
+
+        const headers = getHeaderLabels(child);
+        if (
+          headers.length === 3 &&
+          (headers[0] === 'argument' || headers[0] === 'parameter') &&
+          headers[1] === 'type' &&
+          headers[2] === 'description'
+        ) {
+          classes.push('strata-api-table', 'strata-api-typed-table');
+        } else if (headers.length === 2 && headers[1] === 'description') {
+          classes.push('strata-api-table');
+        }
+        if (classes.length > 0) {
+          props.className = classes;
+        }
+        return {
+          type: 'element',
+          tagName: 'div',
+          properties: { className: ['strata-md-table-wrap'] },
+          children: [child],
+        };
+      }
+      transformChildren(child);
+      return child;
+    });
+  }
+
+  return function (tree) {
+    transformChildren(tree);
+  };
+}
+
 export default defineConfig({
   site: 'https://strata-ml.dev',
   image: {
@@ -25,7 +91,7 @@ export default defineConfig({
   },
   markdown: {
     remarkPlugins: [remarkMath],
-    rehypePlugins: [rehypeKatex],
+    rehypePlugins: [rehypeKatex, rehypeWrapTables],
     shikiConfig: {
       langAlias: {
         mojo: 'python',

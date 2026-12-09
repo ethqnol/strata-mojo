@@ -1,4 +1,5 @@
 from std.math import log, exp
+from std.sys.info import simd_width_of
 from ..core.matrix import Matrix
 from ..core.csr_matrix import CSRMatrix
 from ..core.linalg import gemm
@@ -156,19 +157,7 @@ struct MultinomialNB[
         var N = X.rows
         var D = X.cols
 
-        # Verify non-negativity of features
-        for i in range(N):
-            for j in range(D):
-                if X[i, j] < 0:
-                    raise InvalidParameterError.error(
-                        "X",
-                        "Negative values in data passed to MultinomialNB at ("
-                        + String(i)
-                        + ", "
-                        + String(j)
-                        + ")",
-                    )
-
+        # Verify non-negativity, extract sorted classes, and map targets cleanly first
         # Extract unique classes and sort ascending
         var raw_classes = List[Int]()
         for i in range(len(y)):
@@ -195,7 +184,6 @@ struct MultinomialNB[
                 "MultinomialNB requires at least 2 distinct classes, got "
                 + String(K),
             )
-        self.classes_ = raw_classes^
 
         # Map targets to index
         var y_idx = List[Int](capacity=N)
@@ -207,23 +195,66 @@ struct MultinomialNB[
             var target_val = Int(y[i])
             var matched_k = 0
             for k in range(K):
-                if self.classes_[k] == target_val:
+                if raw_classes[k] == target_val:
                     matched_k = k
                     break
             y_idx.append(matched_k)
             class_counts[matched_k] += 1
 
-        self.class_count_ = class_counts^
+        # Fused single-pass SIMD non-negativity check + feature count accumulation
+        var feature_count = Matrix[Self.compute_dtype](K, D, 0)
+        var x_ptr = X.data.unsafe_ptr()
+        var fc_ptr = feature_count.data.unsafe_ptr()
+        var yi_ptr = y_idx.unsafe_ptr()
+        comptime simd_w = simd_width_of[Self.compute_dtype]()
 
-        var X_comp = X.cast[Self.compute_dtype]()
-
-        # Accumulate feature counts per class
-        self.feature_count_ = Matrix[Self.compute_dtype](K, D, 0)
         for i in range(N):
-            var k = y_idx[i]
-            for j in range(D):
-                self.feature_count_[k, j] += X_comp[i, j]
+            var row_off = i * D
+            var fc_off = yi_ptr.unsafe_offset(i).unsafe_load() * D
+            var j = 0
+            while j + simd_w <= D:
+                var xv = x_ptr.unsafe_offset(row_off + j).unsafe_load[
+                    width=simd_w
+                ]()
+                if xv.lt(0).reduce_or():
+                    for jj in range(j, j + simd_w):
+                        if x_ptr.unsafe_offset(row_off + jj).unsafe_load() < 0:
+                            raise InvalidParameterError.error(
+                                "X",
+                                "Negative values in data passed to"
+                                " MultinomialNB at ("
+                                + String(i)
+                                + ", "
+                                + String(jj)
+                                + ")",
+                            )
+                var cur = fc_ptr.unsafe_offset(fc_off + j).unsafe_load[
+                    width=simd_w
+                ]()
+                fc_ptr.unsafe_offset(fc_off + j).unsafe_store[width=simd_w](
+                    cur + xv.cast[Self.compute_dtype]()
+                )
+                j += simd_w
+            while j < D:
+                var xval = x_ptr.unsafe_offset(row_off + j).unsafe_load()
+                if xval < 0:
+                    raise InvalidParameterError.error(
+                        "X",
+                        "Negative values in data passed to MultinomialNB at ("
+                        + String(i)
+                        + ", "
+                        + String(j)
+                        + ")",
+                    )
+                var cur = fc_ptr.unsafe_offset(fc_off + j).unsafe_load()
+                fc_ptr.unsafe_offset(fc_off + j).unsafe_store(
+                    cur + Scalar[Self.compute_dtype](xval)
+                )
+                j += 1
 
+        self.classes_ = raw_classes^
+        self.class_count_ = class_counts^
+        self.feature_count_ = feature_count^
         self._compute_log_probabilities(N, K, D)
         self.is_fitted = True
 
@@ -412,11 +443,18 @@ struct MultinomialNB[
 
         var M = X.rows
         var K = len(self.classes_)
-        var X_comp = X.cast[Self.compute_dtype]()
 
-        # GEMM: (M x D) @ (D x K) -> (M x K)
-        var log_prob_T = self.feature_log_prob_.transpose()
-        var joint_ll = gemm(X_comp, log_prob_T)
+        # GEMM: (M x D) @ (K x D)^T -> (M x K)
+        var joint_ll: Matrix[Self.compute_dtype]
+        comptime if feat_dtype == Self.compute_dtype:
+            joint_ll = gemm(
+                rebind[Matrix[Self.compute_dtype]](X),
+                self.feature_log_prob_,
+                trans_b=True,
+            )
+        else:
+            var X_comp = X.cast[Self.compute_dtype]()
+            joint_ll = gemm(X_comp, self.feature_log_prob_, trans_b=True)
 
         for i in range(M):
             for k in range(K):
@@ -441,19 +479,25 @@ struct MultinomialNB[
         var M = X.rows
         var K = len(self.classes_)
 
-        # Fast direct sparse accumulation reading non-zero elements once per row
-        var joint_ll = Matrix[Self.compute_dtype](M, K, 0)
-        for i in range(M):
-            for k in range(K):
-                joint_ll[i, k] = self.class_log_prior_[k]
+        var W_T = self.feature_log_prob_.transpose()
+        var joint_ll: Matrix[Self.compute_dtype]
+        comptime if feat_dtype == Self.compute_dtype:
+            joint_ll = spmm[Self.compute_dtype](
+                rebind[CSRMatrix[Self.compute_dtype]](X), W_T
+            )
+        else:
+            var X_comp = X.cast[Self.compute_dtype]()
+            joint_ll = spmm[Self.compute_dtype](X_comp, W_T)
 
-            var start_idx = X.indptr[i]
-            var end_idx = X.indptr[i + 1]
-            for idx in range(start_idx, end_idx):
-                var col = X.indices[idx]
-                var val = Scalar[Self.compute_dtype](X.data[idx])
-                for k in range(K):
-                    joint_ll[i, k] += val * self.feature_log_prob_[k, col]
+        var jll_ptr = joint_ll.data.unsafe_ptr()
+        var prior_ptr = self.class_log_prior_.unsafe_ptr()
+        for i in range(M):
+            var row_off = i * K
+            for k in range(K):
+                var cur = jll_ptr.unsafe_offset(row_off + k).unsafe_load()
+                jll_ptr.unsafe_offset(row_off + k).unsafe_store(
+                    cur + prior_ptr.unsafe_offset(k).unsafe_load()
+                )
 
         return joint_ll^
 

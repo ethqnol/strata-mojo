@@ -96,36 +96,40 @@ pixi run start
 | **Model Selection** | `KFold`, `StratifiedKFold`, `ShuffleSplit`, `train_test_split` | No (Pure Mojo) | `mojo run main.mojo` |
 | **Persistence** | `dump`, `load`, `dumps`, `loads` (Zero-copy binary serializer) | No (Pure Mojo) | `mojo run main.mojo` |
 | **Linear Algebra** | Vector Ops, Dense Dot Product (`dense_dot_vec`), Sparse (`CSRMatrix`/`CSCMatrix`/`SpMV`/`SpMM`) | No (Pure Mojo) | `mojo run main.mojo` |
-| | `svd`, `qr`, `inv`, `eigh`, `cholesky`, `solve`, `solve_cholesky`, `lstsq`, `gemm` | **Yes** (LAPACK/BLAS) | `pixi run start` |
+| | `svd`, `qr`, `inv`, `eigh`, `cholesky`, `solve`, `solve_cholesky`, `lstsq`, `gemm`, `syrk` | **Yes** (LAPACK/BLAS) | `pixi run start` |
 
 ---
 
 ## 3. Performance Benchmarks vs. Scikit-Learn
 
-Strata provides significant throughput and latency advantages over Scikit-Learn while maintaining **100% mathematical and numerical parity**:
+Selected single-threaded **SMALL-scale** (`N = 500–50,000`) results on identical shared datasets (`pixi run -e bench benchmark`; **68 total phases**, **1.31x** overall geometric mean: 45 faster, 5 at parity, 18 slower):
 
 | Domain | Estimator / Routine | Phase | Strata Median | Scikit-Learn Median | Speedup | Parity / Precision |
 | :--- | :--- | :---: | :---: | :---: | :---: | :--- |
-| **Preprocessing** | `PolynomialFeatures` | `fit` | **82.4 µs** | 602.4 µs | **7.31x faster** | Exact Match |
-| | `MinMaxScaler` | `fit` | **151.7 µs** | 796.7 µs | **5.25x faster** | Exact Match |
-| | `StandardScaler` | `fit` | **254.6 µs** | 1.16 ms | **4.56x faster** | Exact Match |
-| | `RobustScaler` | `transform` | **129.5 µs** | 506.2 µs | **3.91x faster** | Exact Match |
-| **Neighbors** | `NearestNeighbors` | `fit` | **120.9 µs** | 516.7 µs | **4.27x faster** | Exact Match |
-| | `KNeighborsClassifier` | `predict` | **4.34 ms** | 6.75 ms | **1.55x faster** | Exact Parity (`1.0000`) |
-| | `KNeighborsRegressor` | `predict` | **4.31 ms** | 5.95 ms | **1.38x faster** | Exact Parity ($R^2 = 0.92$) |
-| | `NearestNeighbors` | `kneighbors` | **4.21 ms** | 5.58 ms | **1.33x faster** | Exact Match |
-| **Clustering** | `KMeans` | `fit` | **778.8 µs** | 2.49 ms | **3.19x faster** | Exact Inertia Match |
-| | `MiniBatchKMeans` | `predict` | **135.4 µs** | 279.8 µs | **2.07x faster** | Exact Inertia Match |
-| | `TruncatedSVD_CSR` | `fit` | **1.31 ms** | 3.15 ms | **2.41x faster** | Exact Match |
-| **Trees & Ensembles**| `DecisionTreeClassifier` | `predict` | **53.9 µs** | 296.6 µs | **5.50x faster** | Exact Parity (`1.0000`) |
-| | `DecisionTreeRegressor` | `predict` | **219.9 µs** | 1.01 ms | **4.60x faster** | Exact Parity ($R^2 = 0.98$) |
-| | `DecisionTreeClassifier` | `fit` | **2.11 ms** | 4.75 ms | **2.25x faster** | Exact Parity (`1.0000`) |
-| | `RandomForestRegressor` | `fit` | **113.26 ms** | 230.05 ms | **2.03x faster** | Exact Parity ($R^2 = 0.97$) |
-| | `HistGradientBoostingRegressor` | `predict` | **2.81 ms** | 5.53 ms | **1.96x faster** | Exact Parity ($R^2 = 0.95$) |
-| **Linear Algebra** | `Dense_Dot_Vec` | `matvec` | **81.9 µs** | 113.1 µs | **1.38x faster** | Exact Match |
-| | `Dense_GEMM` | `matmul` | **1.37 ms** | 1.41 ms | **≈ parity (1.03x)**| Exact Match |
+| **Naive Bayes** | `GaussianNB` | `fit` | **318.5 µs** | 3.23 ms | **10.13x faster** | Exact Parity (`1.0000`) |
+| | `MultinomialNB` | `fit` | **217.2 µs** | 1.62 ms | **7.47x faster** | Exact Parity (`1.0000`) |
+| | `ComplementNB` | `fit` | **225.8 µs** | 1.58 ms | **7.01x faster** | Exact Parity (`1.0000`) |
+| | `BernoulliNB` | `fit` | **2.30 ms** | 5.97 ms | **2.60x faster** | Exact Parity (`0.9948`) |
+| **Linear Models** | `LinearRegression` | `predict` | **25.1 µs** | 141.3 µs | **5.63x faster** | Exact Parity ($R^2 = 1.0000$) |
+| | `ElasticNet` | `predict` | **24.6 µs** | 132.7 µs | **5.39x faster** | Exact Parity ($R^2 = 1.0000$) |
+| | `Lasso` | `predict` | **24.6 µs** | 121.1 µs | **4.92x faster** | Exact Parity ($R^2 = 1.0000$) |
+| | `LinearSVR` | `predict` | **148.4 µs** | 544.2 µs | **3.67x faster** | Exact Parity ($R^2 = 1.0000$) |
+| | `LinearRegression` | `fit` | **1.70 ms** | 2.10 ms | **1.23x faster** | Exact Parity ($R^2 = 1.0000$) |
+| **Preprocessing** | `MinMaxScaler` | `transform` | **539.9 µs** | 2.28 ms | **4.23x faster** | Exact Frobenius Norm |
+| | `PolynomialFeatures_d2` | `fit` | **126.8 µs** | 440.4 µs | **3.47x faster** | Exact Frobenius Norm |
+| | `StandardScaler` | `transform` | **988.6 µs** | 2.60 ms | **2.63x faster** | Exact Frobenius Norm |
+| | `RobustScaler` | `transform` | **1.80 ms** | 4.31 ms | **2.39x faster** | Exact Frobenius Norm |
+| **Trees & Ensembles** | `DecisionTreeClassifier` | `predict` | **57.5 µs** | 181.7 µs | **3.16x faster** | Exact Parity (`1.0000`) |
+| | `HistGradientBoostingRegressor` | `predict` | **3.97 ms** | 12.08 ms | **3.04x faster** | $R^2$: 0.815 vs 0.908 |
+| | `DecisionTreeRegressor` | `predict` | **557.2 µs** | 1.16 ms | **2.08x faster** | Exact Parity ($R^2 = 0.9063$) |
+| **Decomposition** | `TruncatedSVD_CSR` | `fit` | **3.42 ms** | 7.38 ms | **2.16x faster** | $\sum \sigma_i$: 2492.0 vs 2485.8 |
+| | `PCA` | `fit` | **294.6 µs** | 525.9 µs | **1.79x faster** | Exact Var Ratio (`0.9770`) |
+| | `PCA` | `transform` | **113.8 µs** | 170.4 µs | **1.50x faster** | Exact Var Ratio (`0.9770`) |
+| **Neighbors & Kernels** | `KNeighborsClassifier` | `fit` | **135.0 µs** | 317.9 µs | **2.36x faster** | Exact Parity (`1.0000`) |
+| | `Sparse_SpMM` | `matmul` | **237.3 µs** | 440.0 µs | **1.85x faster** | Exact Frobenius Norm |
+| | `Dense_Dot_Vec` | `matvec` | **668.2 µs** | 849.9 µs | **1.27x faster** | Exact L2 Norm (`2115.38`) |
 
-*For full multi-scale benchmarks, memory profiles, and throughput tables, see the comprehensive [Performance Benchmarks](/explanation/benchmarks/) guide.*
+*See the full 68-benchmark table and analysis in the [Performance Benchmarks](/explanation/benchmarks/) guide.*
 
 ---
 

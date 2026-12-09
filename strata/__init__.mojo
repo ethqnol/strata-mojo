@@ -20,6 +20,7 @@ from .core import (
     Int32Type,
     Int64Type,
     gemm,
+    syrk,
     dense_dot_vec,
     svd,
     qr,

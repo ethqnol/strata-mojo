@@ -9,15 +9,15 @@ from strata import (
 )
 from benchmarks.mojo.bench_utils import (
     BenchTimer,
+    load_matrix_f64,
     make_synthetic_blobs,
+    matrix_frobenius_norm,
 )
 
 
 def run_standard_scaler(
-    samples: Int, features: Int, warmups: Int, iters: Int
+    X: Matrix[DType.float64], warmups: Int, iters: Int
 ) raises:
-    var X = make_synthetic_blobs(samples, features, n_clusters=5, seed=42)
-
     for _ in range(warmups):
         var scaler = StandardScaler()
         scaler.fit(X)
@@ -25,6 +25,7 @@ def run_standard_scaler(
 
     var fit_timer = BenchTimer()
     var trans_timer = BenchTimer()
+    var last_out = Matrix[DType.float64](0, 0, 0.0)
 
     for _ in range(iters):
         var scaler = StandardScaler()
@@ -34,25 +35,27 @@ def run_standard_scaler(
         fit_timer.add(t1 - t0)
 
         var t2 = perf_counter_ns()
-        _ = scaler.transform(X)
+        var out = scaler.transform(X)
         var t3 = perf_counter_ns()
         trans_timer.add(t3 - t2)
+        last_out = out^
 
-    var fit_res = fit_timer.compute_stats(
-        "StandardScaler", "fit", samples, features
+    var fro = matrix_frobenius_norm(last_out)
+    print(
+        fit_timer.compute_stats(
+            "StandardScaler", "fit", X.rows, X.cols, "fro_norm", fro
+        ).to_json()
     )
-    var trans_res = trans_timer.compute_stats(
-        "StandardScaler", "transform", samples, features
+    print(
+        trans_timer.compute_stats(
+            "StandardScaler", "transform", X.rows, X.cols, "fro_norm", fro
+        ).to_json()
     )
-    print(fit_res.to_json())
-    print(trans_res.to_json())
 
 
 def run_minmax_scaler(
-    samples: Int, features: Int, warmups: Int, iters: Int
+    X: Matrix[DType.float64], warmups: Int, iters: Int
 ) raises:
-    var X = make_synthetic_blobs(samples, features, n_clusters=5, seed=42)
-
     for _ in range(warmups):
         var scaler = MinMaxScaler()
         scaler.fit(X)
@@ -60,6 +63,7 @@ def run_minmax_scaler(
 
     var fit_timer = BenchTimer()
     var trans_timer = BenchTimer()
+    var last_out = Matrix[DType.float64](0, 0, 0.0)
 
     for _ in range(iters):
         var scaler = MinMaxScaler()
@@ -69,25 +73,27 @@ def run_minmax_scaler(
         fit_timer.add(t1 - t0)
 
         var t2 = perf_counter_ns()
-        _ = scaler.transform(X)
+        var out = scaler.transform(X)
         var t3 = perf_counter_ns()
         trans_timer.add(t3 - t2)
+        last_out = out^
 
-    var fit_res = fit_timer.compute_stats(
-        "MinMaxScaler", "fit", samples, features
+    var fro = matrix_frobenius_norm(last_out)
+    print(
+        fit_timer.compute_stats(
+            "MinMaxScaler", "fit", X.rows, X.cols, "fro_norm", fro
+        ).to_json()
     )
-    var trans_res = trans_timer.compute_stats(
-        "MinMaxScaler", "transform", samples, features
+    print(
+        trans_timer.compute_stats(
+            "MinMaxScaler", "transform", X.rows, X.cols, "fro_norm", fro
+        ).to_json()
     )
-    print(fit_res.to_json())
-    print(trans_res.to_json())
 
 
 def run_robust_scaler(
-    samples: Int, features: Int, warmups: Int, iters: Int
+    X: Matrix[DType.float64], warmups: Int, iters: Int
 ) raises:
-    var X = make_synthetic_blobs(samples, features, n_clusters=5, seed=42)
-
     for _ in range(warmups):
         var scaler = RobustScaler()
         scaler.fit(X)
@@ -95,6 +101,7 @@ def run_robust_scaler(
 
     var fit_timer = BenchTimer()
     var trans_timer = BenchTimer()
+    var last_out = Matrix[DType.float64](0, 0, 0.0)
 
     for _ in range(iters):
         var scaler = RobustScaler()
@@ -104,26 +111,27 @@ def run_robust_scaler(
         fit_timer.add(t1 - t0)
 
         var t2 = perf_counter_ns()
-        _ = scaler.transform(X)
+        var out = scaler.transform(X)
         var t3 = perf_counter_ns()
         trans_timer.add(t3 - t2)
+        last_out = out^
 
-    var fit_res = fit_timer.compute_stats(
-        "RobustScaler", "fit", samples, features
+    var fro = matrix_frobenius_norm(last_out)
+    print(
+        fit_timer.compute_stats(
+            "RobustScaler", "fit", X.rows, X.cols, "fro_norm", fro
+        ).to_json()
     )
-    var trans_res = trans_timer.compute_stats(
-        "RobustScaler", "transform", samples, features
+    print(
+        trans_timer.compute_stats(
+            "RobustScaler", "transform", X.rows, X.cols, "fro_norm", fro
+        ).to_json()
     )
-    print(fit_res.to_json())
-    print(trans_res.to_json())
 
 
 def run_polynomial_features(
-    samples: Int, features: Int, warmups: Int, iters: Int
+    X: Matrix[DType.float64], warmups: Int, iters: Int
 ) raises:
-    var poly_features = min(features, 10)
-    var X = make_synthetic_blobs(samples, poly_features, n_clusters=3, seed=42)
-
     for _ in range(warmups):
         var poly = PolynomialFeatures(degree=2, include_bias=True)
         poly.fit(X)
@@ -131,6 +139,7 @@ def run_polynomial_features(
 
     var fit_timer = BenchTimer()
     var trans_timer = BenchTimer()
+    var last_out = Matrix[DType.float64](0, 0, 0.0)
 
     for _ in range(iters):
         var poly = PolynomialFeatures(degree=2, include_bias=True)
@@ -140,18 +149,27 @@ def run_polynomial_features(
         fit_timer.add(t1 - t0)
 
         var t2 = perf_counter_ns()
-        _ = poly.transform(X)
+        var out = poly.transform(X)
         var t3 = perf_counter_ns()
         trans_timer.add(t3 - t2)
+        last_out = out^
 
-    var fit_res = fit_timer.compute_stats(
-        "PolynomialFeatures_d2", "fit", samples, poly_features
+    var fro = matrix_frobenius_norm(last_out)
+    print(
+        fit_timer.compute_stats(
+            "PolynomialFeatures_d2", "fit", X.rows, X.cols, "fro_norm", fro
+        ).to_json()
     )
-    var trans_res = trans_timer.compute_stats(
-        "PolynomialFeatures_d2", "transform", samples, poly_features
+    print(
+        trans_timer.compute_stats(
+            "PolynomialFeatures_d2",
+            "transform",
+            X.rows,
+            X.cols,
+            "fro_norm",
+            fro,
+        ).to_json()
     )
-    print(fit_res.to_json())
-    print(trans_res.to_json())
 
 
 def main() raises:
@@ -160,6 +178,7 @@ def main() raises:
     var features = 30
     var warmups = 2
     var iters = 5
+    var data_dir = String("")
 
     if len(args) > 1:
         samples = Int(args[1])
@@ -169,8 +188,22 @@ def main() raises:
         warmups = Int(args[3])
     if len(args) > 4:
         iters = Int(args[4])
+    if len(args) > 5:
+        data_dir = String(args[5])
 
-    run_standard_scaler(samples, features, warmups, iters)
-    run_minmax_scaler(samples, features, warmups, iters)
-    run_robust_scaler(samples, features, warmups, iters)
-    run_polynomial_features(samples, features, warmups, iters)
+    var blobs_X: Matrix[DType.float64]
+    var poly_X: Matrix[DType.float64]
+
+    if data_dir != "":
+        blobs_X = load_matrix_f64(data_dir + "/blobs_X.f64")
+        poly_X = load_matrix_f64(data_dir + "/poly_X.f64")
+    else:
+        blobs_X = make_synthetic_blobs(samples, features, n_clusters=5, seed=42)
+        poly_X = make_synthetic_blobs(
+            samples, min(features, 10), n_clusters=3, seed=43
+        )
+
+    run_standard_scaler(blobs_X, warmups, iters)
+    run_minmax_scaler(blobs_X, warmups, iters)
+    run_robust_scaler(blobs_X, warmups, iters)
+    run_polynomial_features(poly_X, warmups, iters)
