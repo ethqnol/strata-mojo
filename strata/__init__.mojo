@@ -113,6 +113,7 @@ from .cluster import (
     KMeans,
     MiniBatchKMeans,
     DBSCAN,
+    KModes,
     OPTICS,
     cluster_optics_dbscan,
     cluster_optics_xi,
