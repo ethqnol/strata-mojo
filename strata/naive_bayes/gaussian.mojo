@@ -1,5 +1,5 @@
 from std.math import sqrt, log, exp
-from std.sys.info import simd_width_of
+from ..core._simd import _simd_width_of
 from ..core.matrix import Matrix
 from ..base.estimator import Classifier
 from ..utils.validation import (
@@ -209,7 +209,9 @@ struct GaussianNB[
         var n_samples_scalar = Scalar[Self.compute_dtype](N)
         var x_ptr = X.data.unsafe_ptr()
         var yi_ptr = y_idx.unsafe_ptr()
-        comptime simd_w = simd_width_of[Self.compute_dtype]()
+        comptime simd_w = min(
+            _simd_width_of[feat_dtype](), _simd_width_of[Self.compute_dtype]()
+        )
 
         # Pass 1 (SIMD): Accumulate per-class feature sums directly from X
         var class_sums = Matrix[Self.compute_dtype](K, D, 0)

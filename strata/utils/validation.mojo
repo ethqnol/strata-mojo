@@ -1,5 +1,5 @@
 from std.math import isnan, isinf
-from std.sys.info import simd_width_of
+from ..core._simd import _simd_width_of
 from ..core.matrix import Matrix
 from ..exceptions.errors import (
     NotFittedError,
@@ -44,7 +44,7 @@ def check_array[
         comptime if dtype.is_floating_point():
             var total = X.rows * X.cols
             var ptr = X.data.unsafe_ptr()
-            comptime simd_w = simd_width_of[dtype]()
+            comptime simd_w = _simd_width_of[dtype]()
             var i = 0
             while i + 4 * simd_w <= total:
                 var v0 = ptr.unsafe_offset(i).unsafe_load[width=simd_w]()
@@ -105,7 +105,7 @@ def check_X_y[
         comptime if target_dtype.is_floating_point():
             var total = len(y)
             var ptr = y.unsafe_ptr()
-            comptime simd_w = simd_width_of[target_dtype]()
+            comptime simd_w = _simd_width_of[target_dtype]()
             var i = 0
             while i + simd_w <= total:
                 var v = ptr.unsafe_offset(i).unsafe_load[width=simd_w]()
@@ -132,7 +132,7 @@ def check_finite[
     comptime if dtype.is_floating_point():
         var total = len(values)
         var ptr = values.unsafe_ptr()
-        comptime simd_w = simd_width_of[dtype]()
+        comptime simd_w = _simd_width_of[dtype]()
         var i = 0
         while i + simd_w <= total:
             var v = ptr.unsafe_offset(i).unsafe_load[width=simd_w]()

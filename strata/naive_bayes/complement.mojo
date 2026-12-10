@@ -1,5 +1,5 @@
 from std.math import log, exp, abs
-from std.sys.info import simd_width_of
+from ..core._simd import _simd_width_of
 from ..core.matrix import Matrix
 from ..core.csr_matrix import CSRMatrix
 from ..core.dataset import Dataset
@@ -205,7 +205,9 @@ struct ComplementNB[
         var x_ptr = X.data.unsafe_ptr()
         var fc_ptr = feature_count.data.unsafe_ptr()
         var yi_ptr = y_idx.unsafe_ptr()
-        comptime simd_w = simd_width_of[Self.compute_dtype]()
+        comptime simd_w = min(
+            _simd_width_of[feat_dtype](), _simd_width_of[Self.compute_dtype]()
+        )
 
         for i in range(N):
             var row_off = i * D

@@ -90,7 +90,7 @@ Single-threaded **SMALL-scale** (`N = 500–50,000`) comparison against Scikit-L
 
 > [!NOTE]
 > **Execution Modes**:
-> - **Pure Mojo Routines (Zero External Dependencies)**: Decision Trees, Random Forests, Gradient Boosting, SGD, Coordinate Descent (Lasso/ElasticNet), KMeans, KModes, GaussianMixture, Naive Bayes (including CategoricalNB), Scalers, Encoders, ColumnTransformer, KDTree, Metrics, Model Selection, and Serialization. Run directly with `mojo run main.mojo`.
+> - **Pure Mojo Routines (Zero External Dependencies)**: Decision Trees, Random Forests, Gradient Boosting, SGD, Coordinate Descent (Lasso/ElasticNet), KMeans, KModes, OPTICS, GaussianMixture, Naive Bayes (including CategoricalNB), Scalers, Encoders, ColumnTransformer, KDTree, Metrics, Model Selection, and Serialization. Run directly with `mojo run main.mojo`.
 > - **LAPACK & BLAS Accelerated Solvers**: `LinearRegression` (analytical solvers), `Ridge`, `LogisticRegression` (GEMM-accelerated), `NearestNeighbors` / `KNeighbors` (GEMM distance matrix), `PCA`, `TruncatedSVD`, and core matrix factorizations (`svd`, `qr`, `inv`, `eigh`, `cholesky`, `solve`, `lstsq`, `gemm`, `syrk`). Run with `pixi run start` or pass `-Xlinker -L$CONDA_PREFIX/lib -Xlinker -llapack -Xlinker -lblas`.
 
 ### Linear Algebra & Matrix Operations
@@ -150,10 +150,10 @@ def main() raises:
     var preds = pipe.predict(X)
 ```
 
-### Clustering (KMeans & DBSCAN)
+### Clustering (KMeans, DBSCAN & OPTICS)
 
 ```mojo
-from strata import Matrix, KMeans, MiniBatchKMeans, DBSCAN
+from strata import Matrix, KMeans, MiniBatchKMeans, DBSCAN, OPTICS
 
 def main() raises:
     var X = Matrix[DType.float64](100, 2, 0)
@@ -169,7 +169,13 @@ def main() raises:
     print("Discovered clusters:", dbscan.n_clusters_)
     print("Core samples found:", len(dbscan.core_sample_indices_))
 
-    # 3. Online streaming mini-batch clustering
+    # 3. OPTICS reachability ordering with xi-steepness cluster extraction
+    var optics = OPTICS(min_samples=5, xi=0.05)
+    var op_labels = optics.fit_predict(X)
+    print("OPTICS clusters:", optics.n_clusters_)
+    print("Hierarchy intervals:", len(optics.cluster_hierarchy_))
+
+    # 4. Online streaming mini-batch clustering
     var mbk = MiniBatchKMeans(n_clusters=3, batch_size=32, random_state=42)
     mbk.partial_fit(X)
 ```
@@ -280,7 +286,7 @@ def main() raises:
 - **`strata.io`**: `BufferWriter`, `BufferReader`, `Serializable`, `dump`, `load`, `dumps`, `loads` (zero-copy, endian-safe binary model persistence).
 - **`strata.neighbors`**: `NearestNeighbors`, `KNeighborsClassifier`, `KNeighborsRegressor`, `KDTree`, and distance metrics (`euclidean`, `manhattan`, `chebyshev`, `minkowski`, `cosine`, `pairwise_distances`).
 - **`strata.decomposition`**: `PCA` (with whitening and sign-flip), `TruncatedSVD` (dense and sparse CSR via SpMM).
-- **`strata.cluster`**: `KMeans` (k-means++, Lloyd's algorithm, distance-space transforms), `MiniBatchKMeans` (streaming online updates, EWMA inertia smoothing, `partial_fit`), `KModes` (categorical mode clustering with Cao, Huang, and random initialization and lossless feature/centroid encoding), `DBSCAN` (spatial density clustering, core sample indexing, non-parametric noise rejection).
+- **`strata.cluster`**: `KMeans` (k-means++, Lloyd's algorithm, distance-space transforms), `MiniBatchKMeans` (streaming online updates, EWMA inertia smoothing, `partial_fit`), `KModes` (categorical mode clustering with Cao, Huang, and random initialization and lossless feature/centroid encoding), `DBSCAN` (spatial density clustering, core sample indexing, non-parametric noise rejection), `OPTICS` (reachability ordering with xi-steepness and DBSCAN-style cluster extraction, `cluster_optics_xi`, `cluster_optics_dbscan`).
 - **`strata.preprocessing`**: `StandardScaler`, `MinMaxScaler`, `RobustScaler`, `Normalizer`, `OneHotEncoder`, `OrdinalEncoder`, `LabelEncoder`, `SimpleImputer`, `Binarizer`, `PolynomialFeatures`.
 - **`strata.model_selection`**: `train_test_split`, `KFold`, `StratifiedKFold`, `TimeSeriesSplit`, `ShuffleSplit`, `StratifiedShuffleSplit`, `cross_val_score`, `cross_val_predict`, `cross_validate`, `GridSearchRegressor`, `GridSearchClassifier`, `RandomizedSearchRegressor`, `RandomizedSearchClassifier`.
 - **`strata.metrics`**:

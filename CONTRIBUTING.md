@@ -67,6 +67,7 @@ pixi run test-tree                # Decision trees and splitters
 pixi run test-ensemble            # Random forests, bagging, and HistGradientBoosting
 pixi run test-bagging             # BaggingClassifier, BaggingRegressor, and OOB scores
 pixi run test-kmodes              # Categorical KModes clustering, Cao/Huang/random inits
+pixi run test-optics              # OPTICS reachability ordering, xi and DBSCAN-style extraction
 pixi run test-linear-regression   # Analytical linear regression solvers
 pixi run test-logistic-regression # Logistic regression
 pixi run test-metrics             # Classification, regression, and clustering metrics
@@ -100,7 +101,7 @@ Strata/
 │   ├── linear_model/     # LinearRegression, Ridge, Lasso, ElasticNet, Logistic, SGD
 │   ├── svm/              # LinearSVC, LinearSVR, SVC, SVR
 │   ├── naive_bayes/      # GaussianNB, MultinomialNB, BernoulliNB, ComplementNB, CategoricalNB
-│   ├── cluster/          # KMeans, MiniBatchKMeans, DBSCAN, KModes
+│   ├── cluster/          # KMeans, MiniBatchKMeans, DBSCAN, KModes, OPTICS
 │   ├── mixture/          # GaussianMixture
 │   ├── tree/             # DecisionTreeClassifier, DecisionTreeRegressor
 │   ├── ensemble/         # RandomForest, HistGradientBoosting
@@ -229,7 +230,7 @@ Current implementation status and release roadmap:
   - [x] `SVR`: Epsilon-insensitive dual coordinate descent regression, kernel matrix caching.
 - [ ] **Density & Spatial Clustering**:
   - [ ] `HDBSCAN` (hierarchical density-based spatial clustering with noise identification).
-  - [ ] `OPTICS` (ordering points to identify clustering structure).
+  - [x] `OPTICS` (ordering points to identify clustering structure).
   - [x] `KModes` (categorical clustering).
 - [x] **Probabilistic Models**:
   - [x] `GaussianMixture` (Expectation-Maximization with full, tied, diagonal, and spherical covariances).

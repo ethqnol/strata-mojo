@@ -357,6 +357,26 @@ def test_sparse_bfloat16_spmv() raises:
     assert_almost_equal(Float64(y[1]), 10.0, rtol=1e-2)
 
 
+def test_sparse_bfloat16_spmm_vectorized() raises:
+    # B.cols = 20 exercises SIMD paths and scalar broadcasts in spmm[bfloat16].
+    var dense_A = Matrix[DType.bfloat16](4, 4, 0)
+    dense_A[0, 0] = 2.0
+    dense_A[0, 3] = 1.0
+    dense_A[2, 1] = 3.0
+    dense_A[3, 2] = 4.0
+    var csr_A = CSRMatrix[DType.bfloat16].from_dense(dense_A)
+
+    var B = Matrix[DType.bfloat16](4, 20, 1.5)
+    var C = spmm(csr_A, B)
+    assert_equal(C.rows, 4)
+    assert_equal(C.cols, 20)
+    assert_almost_equal(Float64(C[0, 0]), 4.5, rtol=1e-2)
+    assert_almost_equal(Float64(C[0, 19]), 4.5, rtol=1e-2)
+    assert_almost_equal(Float64(C[1, 10]), 0.0, atol=1e-4)
+    assert_almost_equal(Float64(C[2, 19]), 4.5, rtol=1e-2)
+    assert_almost_equal(Float64(C[3, 19]), 6.0, rtol=1e-2)
+
+
 def test_sparse_dimension_mismatch_spmv() raises:
     var dense = Matrix[DType.float64](3, 3, 1.0)
     var csr = CSRMatrix[DType.float64].from_dense(dense)

@@ -457,6 +457,52 @@ def test_matrix_bfloat16_gemm() raises:
     assert_almost_equal(Float64(C[0, 0]), 12.0, rtol=1e-2)
 
 
+def test_matrix_bfloat16_vectorized_ops() raises:
+    # Matrix width >= 20 exercises SIMD paths for gemm, dense_dot_vec, cast,
+    # and scalar arithmetic (regression check for x86 AVX-NE-CONVERT).
+    var N = 20
+    var M = 4
+    var A_f64 = Matrix[DType.float64](M, N, 2.0)
+    var A = A_f64.cast[DType.bfloat16]()
+    var B = Matrix[DType.bfloat16](N, N, 1.5)
+
+    var scaled = A * Scalar[DType.bfloat16](3.0)
+    var divided = scaled / Scalar[DType.bfloat16](2.0)
+    assert_almost_equal(Float64(divided[0, 0]), 3.0, rtol=1e-2)
+    assert_almost_equal(Float64(divided[M - 1, N - 1]), 3.0, rtol=1e-2)
+
+    var C_nn = gemm(A, B)
+    assert_equal(C_nn.rows, M)
+    assert_equal(C_nn.cols, N)
+    assert_almost_equal(Float64(C_nn[0, 0]), 60.0, rtol=1e-2)
+    assert_almost_equal(Float64(C_nn[M - 1, N - 1]), 60.0, rtol=1e-2)
+
+    var A_T = Matrix[DType.bfloat16](N, M, 2.0)
+    var C_tn = gemm(A_T, B, trans_a=True, trans_b=False)
+    assert_equal(C_tn.rows, M)
+    assert_equal(C_tn.cols, N)
+    assert_almost_equal(Float64(C_tn[0, 0]), 60.0, rtol=1e-2)
+    assert_almost_equal(Float64(C_tn[M - 1, N - 1]), 60.0, rtol=1e-2)
+
+    var C_nt = gemm(A, B, trans_a=False, trans_b=True)
+    assert_equal(C_nt.rows, M)
+    assert_equal(C_nt.cols, N)
+    assert_almost_equal(Float64(C_nt[0, 0]), 60.0, rtol=1e-2)
+    assert_almost_equal(Float64(C_nt[M - 1, N - 1]), 60.0, rtol=1e-2)
+
+    var x = List[Scalar[DType.bfloat16]](length=N, fill=1.5)
+    var y = dense_dot_vec(A, x, Scalar[DType.bfloat16](1.0))
+    assert_equal(len(y), M)
+    assert_almost_equal(Float64(y[0]), 61.0, rtol=1e-2)
+    assert_almost_equal(Float64(y[M - 1]), 61.0, rtol=1e-2)
+
+    var x_t = List[Scalar[DType.bfloat16]](length=M, fill=1.5)
+    var y_t = dense_dot_vec(A, x_t, Scalar[DType.bfloat16](2.0), trans_a=True)
+    assert_equal(len(y_t), N)
+    assert_almost_equal(Float64(y_t[0]), 14.0, rtol=1e-2)
+    assert_almost_equal(Float64(y_t[N - 1]), 14.0, rtol=1e-2)
+
+
 def test_matrix_dimension_mismatch_errors() raises:
     var A = Matrix[DType.float64](2, 3, 1.0)
     var B = Matrix[DType.float64](2, 3, 1.0)

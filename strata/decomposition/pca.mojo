@@ -1,5 +1,5 @@
 from std.math import sqrt
-from std.sys.info import simd_width_of
+from ..core._simd import _simd_width_of
 from ..base.estimator import Transformer
 from ..core.matrix import Matrix
 from ..core.dataset import Dataset
@@ -134,7 +134,9 @@ struct PCA[compute_dtype: DType = DType.float64](
         var x_ptr = X.data.unsafe_ptr()
         var xc_ptr = X_centered.data.unsafe_ptr()
         var m_ptr = mean_vec.unsafe_ptr()
-        comptime simd_w = simd_width_of[Self.compute_dtype]()
+        comptime simd_w = min(
+            _simd_width_of[in_dtype](), _simd_width_of[Self.compute_dtype]()
+        )
 
         for r in range(N):
             var row_off = r * D
@@ -306,7 +308,7 @@ struct PCA[compute_dtype: DType = DType.float64](
         var xp_ptr = X_proj.data.unsafe_ptr()
         var mp_ptr = mu_proj.unsafe_ptr()
         var is_ptr = inv_scale.unsafe_ptr()
-        comptime simd_w = simd_width_of[Self.compute_dtype]()
+        comptime simd_w = _simd_width_of[Self.compute_dtype]()
 
         for r in range(N):
             var row_off = r * k
