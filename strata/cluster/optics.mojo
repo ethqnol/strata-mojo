@@ -1,4 +1,6 @@
-from std.math import inf, isnan
+from std.math import inf, isnan, isinf
+from std.memory import unsafe_memcpy
+from std.sys.info import size_of
 from ..base.estimator import Clusterer
 from ..core.matrix import Matrix
 from ..utils.validation import (
@@ -9,6 +11,14 @@ from ..utils.validation import (
 from ..exceptions.errors import (
     InvalidParameterError,
     DimensionMismatchError,
+    DataConversionError,
+)
+from ..io.serializer import (
+    BufferWriter,
+    BufferReader,
+    Serializable,
+    write_header,
+    check_header,
 )
 from ..neighbors.distance import _validate_metric_and_p
 from ._optics import (
@@ -23,7 +33,7 @@ from ._optics import (
 
 
 struct OPTICS[compute_dtype: DType = DType.float64](
-    Clusterer, Copyable, Movable
+    Clusterer, Copyable, Movable, Serializable
 ):
     """Ordering Points To Identify the Clustering Structure (OPTICS).
 
@@ -453,6 +463,187 @@ struct OPTICS[compute_dtype: DType = DType.float64](
             self.p,
         )
 
+    def serialize(self, mut writer: BufferWriter):
+        """Serialize OPTICS hyperparameters and fitted state to a BufferWriter.
+
+        Args:
+            writer: Destination binary buffer writer.
+        """
+        write_header(writer, "OPTICS")
+        writer.write_bool(self.is_fitted)
+        writer.write_int(self.min_samples)
+        writer.write_float64(self.max_eps)
+        writer.write_string(self.metric)
+        writer.write_float64(self.p)
+        writer.write_string(self.cluster_method)
+        writer.write_float64(self.eps)
+        writer.write_float64(self.xi)
+        writer.write_bool(self.predecessor_correction)
+        writer.write_int(self.min_cluster_size)
+        writer.write_string(self.algorithm)
+        writer.write_int(self.n_features_in_)
+        writer.write_int(self.n_clusters_)
+        writer.write_int_list(self.labels_)
+        writer.write_float64_list(self.reachability_)
+        writer.write_int_list(self.ordering_)
+        writer.write_float64_list(self.core_distances_)
+        writer.write_int_list(self.predecessor_)
+        writer.write_int(len(self.cluster_hierarchy_))
+        for i in range(len(self.cluster_hierarchy_)):
+            writer.write_int(self.cluster_hierarchy_[i][0])
+            writer.write_int(self.cluster_hierarchy_[i][1])
+        writer.write_matrix[Self.compute_dtype](self._fit_X)
+
+    @staticmethod
+    def deserialize(mut reader: BufferReader) raises -> Self:
+        """Deserialize an OPTICS instance from a BufferReader.
+
+        Args:
+            reader: Binary buffer reader positioned at the OPTICS header.
+
+        Returns:
+            Self: Restored OPTICS estimator with validated hyperparameters and
+            fitted state.
+
+        Raises:
+            DataConversionError: If the header is mismatched or buffer payloads
+                violate structural invariants.
+            InvalidParameterError: If serialized hyperparameters or ordering/
+                distance arrays fail validation, or buffer ends unexpectedly.
+        """
+        check_header(reader, "OPTICS")
+        var is_fitted = reader.read_bool()
+        var min_samples = reader.read_int()
+        var max_eps = reader.read_float64()
+        var metric = reader.read_string()
+        var p = reader.read_float64()
+        var cluster_method = reader.read_string()
+        var eps = reader.read_float64()
+        var xi = reader.read_float64()
+        var predecessor_correction = reader.read_bool()
+        var min_cluster_size = reader.read_int()
+        var algorithm = reader.read_string()
+
+        _validate_params(
+            min_samples,
+            max_eps,
+            metric,
+            p,
+            cluster_method,
+            eps,
+            xi,
+            min_cluster_size,
+            algorithm,
+        )
+
+        var n_features_in = reader.read_int()
+        var n_clusters = reader.read_int()
+        if n_features_in < 0 or n_clusters < 0:
+            raise DataConversionError.error(
+                "Invalid serialized OPTICS: negative shape or cluster count"
+            )
+
+        var labels = _read_safe_int_list(reader, "labels_")
+        var reachability = _read_safe_float64_list(reader, "reachability_")
+        var ordering = _read_safe_int_list(reader, "ordering_")
+        var core_distances = _read_safe_float64_list(reader, "core_distances_")
+        var predecessor = _read_safe_int_list(reader, "predecessor_")
+        var cluster_hierarchy = _read_safe_hierarchy(reader)
+        var fit_X = _read_safe_matrix[Self.compute_dtype](reader)
+
+        if not is_fitted:
+            if (
+                n_features_in != 0
+                or n_clusters != 0
+                or len(labels) != 0
+                or len(reachability) != 0
+                or len(ordering) != 0
+                or len(core_distances) != 0
+                or len(predecessor) != 0
+                or len(cluster_hierarchy) != 0
+                or fit_X.rows != 0
+                or fit_X.cols != 0
+            ):
+                raise DataConversionError.error(
+                    "Invalid serialized OPTICS: unfitted model contains fitted"
+                    " state"
+                )
+        else:
+            var n = fit_X.rows
+            var resolved_mcs = min_cluster_size
+            if resolved_mcs == -1:
+                resolved_mcs = min_samples
+            if (
+                n_features_in <= 0
+                or fit_X.cols != n_features_in
+                or n < min_samples
+                or (cluster_method == "xi" and resolved_mcs > n)
+            ):
+                raise DataConversionError.error(
+                    "Invalid serialized OPTICS: invalid fitted data dimensions"
+                )
+            check_array[Self.compute_dtype](fit_X)
+            if (
+                len(labels) != n
+                or len(reachability) != n
+                or len(ordering) != n
+                or len(core_distances) != n
+                or len(predecessor) != n
+            ):
+                raise DataConversionError.error(
+                    "Invalid serialized OPTICS: per-sample array length"
+                    " mismatch"
+                )
+            _check_ordering(ordering, "OPTICS.deserialize")
+            _check_nonneg_distances(
+                reachability, "reachability_", "OPTICS.deserialize"
+            )
+            _check_nonneg_distances(
+                core_distances, "core_distances_", "OPTICS.deserialize"
+            )
+            _check_predecessor(predecessor, "OPTICS.deserialize")
+            for i in range(n):
+                if labels[i] < -1:
+                    raise DataConversionError.error(
+                        "Invalid serialized OPTICS: label < -1"
+                    )
+            if n_clusters != _count_clusters(labels):
+                raise DataConversionError.error(
+                    "Invalid serialized OPTICS: n_clusters_ mismatch"
+                )
+            for c in range(len(cluster_hierarchy)):
+                var start = cluster_hierarchy[c][0]
+                var end = cluster_hierarchy[c][1]
+                if start < 0 or start > end or end >= n:
+                    raise DataConversionError.error(
+                        "Invalid serialized OPTICS: out-of-range cluster"
+                        " hierarchy interval"
+                    )
+
+        var model = OPTICS[Self.compute_dtype](
+            min_samples=min_samples,
+            max_eps=max_eps,
+            metric=metric,
+            p=p,
+            cluster_method=cluster_method,
+            eps=eps,
+            xi=xi,
+            predecessor_correction=predecessor_correction,
+            min_cluster_size=min_cluster_size,
+            algorithm=algorithm,
+        )
+        model.is_fitted = is_fitted
+        model.n_features_in_ = n_features_in
+        model.n_clusters_ = n_clusters
+        model.labels_ = labels^
+        model.reachability_ = reachability^
+        model.ordering_ = ordering^
+        model.core_distances_ = core_distances^
+        model.predecessor_ = predecessor^
+        model.cluster_hierarchy_ = cluster_hierarchy^
+        model._fit_X = fit_X^
+        return model^
+
 
 def _validate_params(
     min_samples: Int,
@@ -476,6 +667,10 @@ def _validate_params(
             "max_eps", "max_eps must be >= 0.0, got " + String(max_eps)
         )
     _validate_metric_and_p(metric, p)
+    if metric == "minkowski" and (isnan(p) or isinf(p)):
+        raise InvalidParameterError.error(
+            "p", "minkowski power p must be finite, got " + String(p)
+        )
     if cluster_method != "xi" and cluster_method != "dbscan":
         raise InvalidParameterError.error(
             "cluster_method",
@@ -535,18 +730,143 @@ def _check_same_length(
         )
 
 
+def _read_safe_int_list(
+    mut reader: BufferReader, name: String
+) raises -> List[Int]:
+    """Read an Int list after checking length and remaining byte bounds."""
+    var list_len = reader.read_int()
+    var remaining = len(reader.buffer) - reader.cursor
+    if list_len < 0 or list_len > remaining // 8:
+        raise DataConversionError.error(
+            "Invalid serialized OPTICS: corrupt " + name + " length"
+        )
+    var res = List[Int](capacity=list_len)
+    for _ in range(list_len):
+        res.append(reader.read_int())
+    return res^
+
+
+def _read_safe_float64_list(
+    mut reader: BufferReader, name: String
+) raises -> List[Float64]:
+    """Read a Float64 list after checking length and remaining byte bounds."""
+    var list_len = reader.read_int()
+    var remaining = len(reader.buffer) - reader.cursor
+    if list_len < 0 or list_len > remaining // 8:
+        raise DataConversionError.error(
+            "Invalid serialized OPTICS: corrupt " + name + " length"
+        )
+    var res = List[Float64](capacity=list_len)
+    for _ in range(list_len):
+        res.append(reader.read_float64())
+    return res^
+
+
+def _read_safe_hierarchy(mut reader: BufferReader) raises -> List[List[Int]]:
+    """Read `[start, end]` pairs after checking length and byte bounds."""
+    var hier_len = reader.read_int()
+    var remaining = len(reader.buffer) - reader.cursor
+    if hier_len < 0 or hier_len > remaining // 16:
+        raise DataConversionError.error(
+            "Invalid serialized OPTICS: corrupt cluster_hierarchy_ length"
+        )
+    var hier = List[List[Int]](capacity=hier_len)
+    for _ in range(hier_len):
+        var start = reader.read_int()
+        var end = reader.read_int()
+        hier.append([start, end])
+    return hier^
+
+
+def _read_safe_matrix[
+    dtype: DType
+](mut reader: BufferReader) raises -> Matrix[dtype]:
+    """Read a Matrix[dtype] after checking dimensions and remaining bytes."""
+    var rows = reader.read_int()
+    var cols = reader.read_int()
+    if rows < 0 or cols < 0:
+        raise DataConversionError.error(
+            "Invalid serialized OPTICS: negative matrix dimensions"
+        )
+    var elem_size = size_of[dtype]()
+    var max_elems = (len(reader.buffer) - reader.cursor) // elem_size
+    if rows > 0 and cols > 0 and (rows > max_elems or cols > max_elems // rows):
+        raise DataConversionError.error(
+            "Invalid serialized OPTICS: truncated matrix payload"
+        )
+    var m = Matrix[dtype](rows, cols, 0)
+    var num_elem = rows * cols
+    if num_elem > 0:
+        var num_bytes = num_elem * elem_size
+        var src_ptr = reader.buffer.unsafe_ptr().unsafe_offset(reader.cursor)
+        var dst_ptr = m.data.unsafe_ptr().unsafe_bitcast[UInt8]()
+        unsafe_memcpy(dest=dst_ptr, src=src_ptr, count=num_bytes)
+        reader.cursor += num_bytes
+    return m^
+
+
 def _check_ordering(ordering: List[Int], context: String) raises:
-    """Raise InvalidParameterError if an ordering entry is not a sample index.
+    """Raise InvalidParameterError if ordering is not a permutation of 0..n-1.
     """
     var n = len(ordering)
+    var seen = List[Bool](capacity=n)
+    for _ in range(n):
+        seen.append(False)
     for i in range(n):
-        if ordering[i] < 0 or ordering[i] >= n:
+        var idx = ordering[i]
+        if idx < 0 or idx >= n:
             raise InvalidParameterError.error(
                 "ordering",
                 "ordering entries must be sample indices in [0, "
                 + String(n)
                 + "), got "
-                + String(ordering[i])
+                + String(idx)
+                + " ("
+                + context
+                + ")",
+            )
+        if seen[idx]:
+            raise InvalidParameterError.error(
+                "ordering",
+                "ordering must be a permutation with no duplicate index, got "
+                + String(idx)
+                + " ("
+                + context
+                + ")",
+            )
+        seen[idx] = True
+
+
+def _check_nonneg_distances(
+    values: List[Float64], name: String, context: String
+) raises:
+    """Raise InvalidParameterError if any distance entry is NaN or negative."""
+    for i in range(len(values)):
+        var v = values[i]
+        if isnan(v) or v < 0.0:
+            raise InvalidParameterError.error(
+                name,
+                name
+                + " entries must be non-negative (or inf), got "
+                + String(v)
+                + " ("
+                + context
+                + ")",
+            )
+
+
+def _check_predecessor(predecessor: List[Int], context: String) raises:
+    """Raise InvalidParameterError if any predecessor is outside [-1, n)."""
+    var n = len(predecessor)
+    for i in range(n):
+        var p_idx = predecessor[i]
+        if p_idx < -1 or p_idx >= n:
+            raise InvalidParameterError.error(
+                "predecessor",
+                "predecessor entries must be in [-1, "
+                + String(n)
+                + "), got "
+                + String(p_idx)
                 + " ("
                 + context
                 + ")",
@@ -613,6 +933,12 @@ def cluster_optics_dbscan(
         raise InvalidParameterError.error(
             "eps", "eps must be >= 0.0, got " + String(eps)
         )
+    _check_nonneg_distances(
+        reachability, "reachability", "cluster_optics_dbscan"
+    )
+    _check_nonneg_distances(
+        core_distances, "core_distances", "cluster_optics_dbscan"
+    )
     _check_ordering(ordering, "cluster_optics_dbscan")
     return _extract_dbscan_labels(reachability, core_distances, ordering, eps)
 
@@ -708,6 +1034,8 @@ def cluster_optics_xi(
         raise InvalidParameterError.error(
             "xi", "xi must be in [0.0, 1.0], got " + String(xi)
         )
+    _check_nonneg_distances(reachability, "reachability", "cluster_optics_xi")
+    _check_predecessor(predecessor, "cluster_optics_xi")
     _check_ordering(ordering, "cluster_optics_xi")
     return _cluster_optics_xi(
         reachability,

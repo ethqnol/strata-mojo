@@ -13,6 +13,7 @@ from strata.base.estimator import (
 )
 from strata.core.matrix import Matrix
 from strata.core.dataset import Dataset
+from strata.io import dumps, loads
 from strata.cluster import (
     OPTICS,
     cluster_optics_dbscan,
@@ -1514,6 +1515,141 @@ def test_optics_failed_refit_preserves_state() raises:
 
     # The preserved model still predicts in its original 2-D space.
     _ = opt.predict(_mat(1, 2, [0.0, 0.0]))
+
+
+def test_optics_large_scale_distances_no_round_overflow() raises:
+    # Regression test: finite distances near Float64 max (~1e295) previously
+    # overflowed `_np_round` (`x * 1e15 -> inf`) and `max_eps * 1.01 -> inf`.
+    var X_huge = _mat(
+        6,
+        1,
+        [
+            1.0e295,
+            1.0e295 + 1.0e285,
+            1.0e295 + 2.0e285,
+            5.0e295,
+            5.0e295 + 1.0e285,
+            5.0e295 + 2.0e285,
+        ],
+    )
+    var opt_huge = OPTICS(
+        min_samples=2,
+        metric="manhattan",
+        cluster_method="dbscan",
+        eps=2.0e285,
+        max_eps=1.79e308,
+    )
+    opt_huge.fit(X_huge)
+    for i in range(6):
+        assert_false(isinf(opt_huge.core_distances_[i]))
+    for i in range(1, 6):
+        assert_false(isinf(opt_huge.reachability_[opt_huge.ordering_[i]]))
+    assert_equal(opt_huge.n_clusters_, 2)
+    _assert_ints(opt_huge.labels_, _i("0 0 0 1 1 1"), "huge scale dbscan")
+
+
+def test_optics_minkowski_nan_inf_p_rejected() raises:
+    with assert_raises(contains="Parameter 'p'"):
+        _ = OPTICS(metric="minkowski", p=nan[DType.float64]())
+    with assert_raises(contains="Parameter 'p'"):
+        _ = OPTICS(metric="minkowski", p=inf[DType.float64]())
+    with assert_raises(contains="Parameter 'p'"):
+        _ = OPTICS(metric="minkowski", p=-inf[DType.float64]())
+
+
+def test_optics_free_function_corrupt_inputs_rejected() raises:
+    var reach: List[Float64] = [INF, 1.0, 1.0, 2.0]
+    var core: List[Float64] = [1.0, 1.0, 1.0, 2.0]
+    var pred: List[Int] = [-1, 0, 0, 1]
+    var ordering: List[Int] = [0, 1, 2, 3]
+
+    var dup_ordering: List[Int] = [0, 0, 2, 3]
+    with assert_raises(contains="Parameter 'ordering'"):
+        _ = cluster_optics_dbscan(reach, core, dup_ordering, 1.5)
+    with assert_raises(contains="Parameter 'ordering'"):
+        _ = cluster_optics_xi(reach, pred, dup_ordering, 2)
+
+    var neg_reach: List[Float64] = [INF, -0.5, 1.0, 2.0]
+    var nan_core: List[Float64] = [1.0, nan[DType.float64](), 1.0, 2.0]
+    with assert_raises(contains="Parameter 'reachability'"):
+        _ = cluster_optics_dbscan(neg_reach, core, ordering, 1.5)
+    with assert_raises(contains="Parameter 'core_distances'"):
+        _ = cluster_optics_dbscan(reach, nan_core, ordering, 1.5)
+    with assert_raises(contains="Parameter 'reachability'"):
+        _ = cluster_optics_xi(neg_reach, pred, ordering, 2)
+
+    var bad_pred_low: List[Int] = [-2, 0, 0, 1]
+    var bad_pred_high: List[Int] = [4, 0, 0, 1]
+    with assert_raises(contains="Parameter 'predecessor'"):
+        _ = cluster_optics_xi(reach, bad_pred_low, ordering, 2)
+    with assert_raises(contains="Parameter 'predecessor'"):
+        _ = cluster_optics_xi(reach, bad_pred_high, ordering, 2)
+
+
+def test_optics_serialization_roundtrip_and_errors() raises:
+    var opt_xi = OPTICS(min_samples=3)
+    opt_xi.fit(_nested())
+    var raw_xi = dumps(opt_xi)
+    var restored_xi = loads[OPTICS[DType.float64]](raw_xi)
+    assert_true(restored_xi.is_fitted)
+    assert_equal(restored_xi.n_features_in_, opt_xi.n_features_in_)
+    assert_equal(restored_xi.n_clusters_, opt_xi.n_clusters_)
+    _assert_graph(
+        restored_xi,
+        opt_xi.ordering_,
+        opt_xi.reachability_,
+        opt_xi.core_distances_,
+        opt_xi.predecessor_,
+        0.0,
+    )
+    _assert_ints(restored_xi.labels_, opt_xi.labels_, "restored xi labels")
+    _assert_hier(restored_xi.cluster_hierarchy_, opt_xi.cluster_hierarchy_)
+    var queries = _mat(3, 2, [0.0, 0.0, 40.0, 0.0, 100.0, 100.0])
+    _assert_ints(
+        restored_xi.predict(queries),
+        opt_xi.predict(queries),
+        "restored xi predict",
+    )
+
+    var opt_db = OPTICS(min_samples=3, cluster_method="dbscan", eps=3.0)
+    opt_db.fit(_nested())
+    var restored_db = loads[OPTICS[DType.float64]](dumps(opt_db))
+    assert_equal(restored_db.cluster_method, "dbscan")
+    assert_equal(restored_db.eps, 3.0)
+    _assert_ints(restored_db.labels_, opt_db.labels_, "restored db labels")
+    _assert_ints(
+        restored_db.predict(queries),
+        opt_db.predict(queries),
+        "restored db predict",
+    )
+
+    var opt_f32 = OPTICS[DType.float32](min_samples=2, algorithm="brute")
+    opt_f32.fit(_small().cast[DType.float32]())
+    var restored_f32 = loads[OPTICS[DType.float32]](dumps(opt_f32))
+    assert_true(restored_f32.is_fitted)
+    _assert_ints(restored_f32.labels_, opt_f32.labels_, "restored f32 labels")
+
+    var opt_unfitted = OPTICS(
+        min_samples=4, metric="manhattan", algorithm="brute"
+    )
+    var restored_unfitted = loads[OPTICS[DType.float64]](dumps(opt_unfitted))
+    assert_false(restored_unfitted.is_fitted)
+    assert_equal(restored_unfitted.min_samples, 4)
+    assert_equal(restored_unfitted.metric, "manhattan")
+    restored_unfitted.fit(_small())
+    assert_true(restored_unfitted.is_fitted)
+
+    with assert_raises():
+        _ = loads[OPTICS[DType.float64]](List[UInt8]())
+    var truncated = List[UInt8](capacity=len(raw_xi) // 2)
+    for i in range(len(raw_xi) // 2):
+        truncated.append(raw_xi[i])
+    with assert_raises():
+        _ = loads[OPTICS[DType.float64]](truncated)
+    var bad_header = raw_xi.copy()
+    bad_header[0] = UInt8(0)
+    with assert_raises(contains="magic header mismatch"):
+        _ = loads[OPTICS[DType.float64]](bad_header)
 
 
 def main() raises:

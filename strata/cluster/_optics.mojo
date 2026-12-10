@@ -1,4 +1,4 @@
-from std.math import inf, isinf, floor, max
+from std.math import inf, isinf, floor, max, abs
 from ..core.matrix import Matrix
 from ..neighbors.kd_tree import KDTree
 from ..neighbors.distance import (
@@ -75,14 +75,24 @@ def _rint(y: Float64) -> Float64:
 def _np_round(x: Float64, decimals: Int) -> Float64:
     """Round `x` to `decimals` places by scaling, `rint`, and unscaling.
 
-    Infinities and NaN pass through unchanged.
+    Infinities, NaN, and magnitudes at or above $2^{53}$ (already exact
+    IEEE-754 integers with no fractional digits) pass through unchanged.
     """
-    if isinf(x) or x != x:
+    if (
+        isinf(x)
+        or x != x
+        or x == 0.0
+        or decimals <= 0
+        or abs(x) >= 9007199254740992.0
+    ):
         return x
     var scale: Float64 = 1.0
     for _ in range(decimals):
         scale *= 10.0
-    return _rint(x * scale) / scale
+    var scaled = x * scale
+    if isinf(scaled):
+        return x
+    return _rint(scaled) / scale
 
 
 # Metric codes resolved once per call so the O(n^2) distance loops do not
@@ -281,7 +291,10 @@ def _radius_neighborhoods[
     filtered with the same `<= max_eps` test as the brute-force path. This
     keeps both neighbor sources identical for low-precision dtypes.
     """
-    var res = tree.query_radius[dtype](X, max_eps * 1.01)
+    var search_r = max_eps * 1.01
+    if isinf(search_r):
+        search_r = max_eps
+    var res = tree.query_radius[dtype](X, search_r)
     var n = X.rows
     for i in range(n):
         var idx = List[Int]()
