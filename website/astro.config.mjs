@@ -129,6 +129,9 @@ export default defineConfig({
           href: 'https://github.com/ethqnol/strata-mojo',
         },
       ],
+      components: {
+        SocialIcons: './src/components/SocialIcons.astro',
+      },
       editLink: {
         baseUrl: 'https://github.com/ethqnol/strata-mojo/edit/main/website/',
       },
