@@ -32,7 +32,7 @@ channels = [
 
 [dependencies]
 strata = ">=0.2.2"
-mojo = ">=1.0.0"
+mojo = ">=1.3.0"
 
 # Task shortcut to automatically link LAPACK & BLAS shared libraries
 [tasks]

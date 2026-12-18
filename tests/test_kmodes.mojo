@@ -121,8 +121,8 @@ def test_kmodes_lossless_precision_boundaries() raises:
     with assert_raises():
         km_f64.fit(X_i64)
 
-    # Int64.MAX also overflows / loses precision when cast to Float64
-    var X_i64_max = Matrix[DType.int64](2, 1, Scalar[DType.int64].MAX)
+    # Int64.max also overflows / loses precision when cast to Float64
+    var X_i64_max = Matrix[DType.int64](2, 1, Scalar[DType.int64].max)
     X_i64_max[1, 0] = 0
     with assert_raises():
         km_f64.fit(X_i64_max)

@@ -445,11 +445,10 @@ def roc_auc_score[
     for i in range(n):
         order.append(i)
 
-    @parameter
-    def _lower_score(a: Int, b: Int) -> Bool:
+    def _lower_score(a: Int, b: Int) {ref y_score} -> Bool:
         return Float64(y_score[a]) < Float64(y_score[b])
 
-    sort[_lower_score](order)
+    sort(order, _lower_score)
 
     var rank_sum: Float64 = 0.0
     var n_pos: Float64 = 0.0

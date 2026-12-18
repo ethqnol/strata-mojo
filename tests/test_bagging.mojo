@@ -893,7 +893,7 @@ def test_classifier_failing_refit_preserves_fitted_state() raises:
     priors.append(0.5)
     priors.append(0.5)
     var clf = BaggingClassifier[NB](
-        NB(priors=priors^), n_estimators=3, bootstrap=False
+        NB(priors=priors), n_estimators=3, bootstrap=False
     )
     clf.fit(X, y)
     var before = clf.predict_proba(X)

@@ -109,7 +109,9 @@ struct BinnedMatrix(Copyable, Movable):
             res.append(self.data[r * self.cols + c])
         return res^
 
-    def unsafe_ptr(ref[_] self) -> Pointer[UInt8, origin_of(self.data)]:
+    def unsafe_ptr(
+        ref[_] self,
+    ) -> Pointer[UInt8, origin_of(self.data[0])]:
         """Returns the raw pointer to the underlying contiguous UInt8 buffer."""
         return self.data.unsafe_ptr()
 

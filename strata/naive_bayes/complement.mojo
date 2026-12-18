@@ -669,7 +669,7 @@ struct ComplementNB[
         var model = Self(
             alpha=alpha,
             fit_prior=fit_prior,
-            class_prior=class_prior^,
+            class_prior=class_prior,
             norm=norm,
         )
         model.is_fitted = is_fitted
