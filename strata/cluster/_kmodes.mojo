@@ -151,8 +151,8 @@ def _safe_cast_category[
                         + String(out_dtype)
                     )
             else:
-                if f < Float64(Scalar[out_dtype].MIN) or f > Float64(
-                    Scalar[out_dtype].MAX
+                if f < Float64(Scalar[out_dtype].min) or f > Float64(
+                    Scalar[out_dtype].max
                 ):
                     raise DataConversionError.error(
                         "Cannot losslessly convert out-of-range value "
@@ -228,8 +228,8 @@ def _safe_cast_category[
                         + String(out_dtype)
                     )
             else:
-                if f_out < Float64(Scalar[in_dtype].MIN) or f_out > Float64(
-                    Scalar[in_dtype].MAX
+                if f_out < Float64(Scalar[in_dtype].min) or f_out > Float64(
+                    Scalar[in_dtype].max
                 ):
                     raise DataConversionError.error(
                         "Cannot losslessly convert categorical value "
@@ -272,7 +272,7 @@ def _safe_cast_category[
                     )
                 if (
                     val.cast[DType.uint64]()
-                    > Scalar[out_dtype].MAX.cast[DType.uint64]()
+                    > Scalar[out_dtype].max.cast[DType.uint64]()
                 ):
                     raise DataConversionError.error(
                         "Cannot losslessly convert out-of-range value "
@@ -287,7 +287,7 @@ def _safe_cast_category[
             elif not in_dtype.is_signed() and out_dtype.is_signed():
                 if (
                     val.cast[DType.uint64]()
-                    > Scalar[out_dtype].MAX.cast[DType.uint64]()
+                    > Scalar[out_dtype].max.cast[DType.uint64]()
                 ):
                     raise DataConversionError.error(
                         "Cannot losslessly convert out-of-range value "
@@ -302,8 +302,8 @@ def _safe_cast_category[
             elif in_dtype.is_signed() and out_dtype.is_signed():
                 var v64 = val.cast[DType.int64]()
                 if (
-                    v64 < Scalar[out_dtype].MIN.cast[DType.int64]()
-                    or v64 > Scalar[out_dtype].MAX.cast[DType.int64]()
+                    v64 < Scalar[out_dtype].min.cast[DType.int64]()
+                    or v64 > Scalar[out_dtype].max.cast[DType.int64]()
                 ):
                     raise DataConversionError.error(
                         "Cannot losslessly convert out-of-range value "
@@ -318,7 +318,7 @@ def _safe_cast_category[
             else:
                 if (
                     val.cast[DType.uint64]()
-                    > Scalar[out_dtype].MAX.cast[DType.uint64]()
+                    > Scalar[out_dtype].max.cast[DType.uint64]()
                 ):
                     raise DataConversionError.error(
                         "Cannot losslessly convert out-of-range value "

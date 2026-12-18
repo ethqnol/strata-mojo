@@ -654,7 +654,7 @@ struct BernoulliNB[
             binarize=binarize,
             use_binarize=use_binarize,
             fit_prior=fit_prior,
-            class_prior=class_prior^,
+            class_prior=class_prior,
         )
         model.is_fitted = is_fitted
         model.n_features_in_ = n_features_in_

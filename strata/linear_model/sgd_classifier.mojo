@@ -278,7 +278,6 @@ struct SGDClassifier[
                     )
 
             var x_ptr = X_comp.data.unsafe_ptr()
-            var w_ptr = w.unsafe_ptr()
             var best_loss: Scalar[Self.compute_dtype] = 1e30
             var no_improvement_count = 0
 
@@ -300,6 +299,7 @@ struct SGDClassifier[
                     var i_offset = i * D
 
                     var dot_simd = SIMD[Self.compute_dtype, simd_width](0)
+                    var w_ptr = w.unsafe_ptr()
                     var k = 0
                     while k + simd_width <= D:
                         var x_chunk = x_ptr.unsafe_offset(
@@ -338,6 +338,7 @@ struct SGDClassifier[
                         var grad_simd = SIMD[Self.compute_dtype, simd_width](
                             grad_step
                         )
+                        w_ptr = w.unsafe_ptr()
                         k = 0
                         while k + simd_width <= D:
                             var x_chunk = x_ptr.unsafe_offset(

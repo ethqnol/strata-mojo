@@ -125,33 +125,7 @@ def gemm[
         var layout: c_int = 101  # CblasRowMajor
         var transa: c_int = 112 if trans_a else 111
         var transb: c_int = 112 if trans_b else 111
-        var a_ptr = Pointer[Scalar[dtype], origin_of(A.data)](
-            A.data.unsafe_ptr()
-        )
-        var b_ptr = Pointer[Scalar[dtype], origin_of(B.data)](
-            B.data.unsafe_ptr()
-        )
-        var c_ptr = Pointer[Scalar[dtype], origin_of(C.data)](
-            C.data.unsafe_ptr()
-        )
-        external_call[
-            "cblas_dgemm",
-            NoneType,
-            c_int,
-            c_int,
-            c_int,
-            c_int,
-            c_int,
-            c_int,
-            c_double,
-            Pointer[Scalar[dtype], origin_of(A.data)],
-            c_int,
-            Pointer[Scalar[dtype], origin_of(B.data)],
-            c_int,
-            c_double,
-            Pointer[Scalar[dtype], origin_of(C.data)],
-            c_int,
-        ](
+        external_call["cblas_dgemm", NoneType](
             layout,
             transa,
             transb,
@@ -159,12 +133,12 @@ def gemm[
             c_int(N),
             c_int(K),
             c_double(1.0),
-            a_ptr,
+            A.data.unsafe_ptr(),
             c_int(A.cols),
-            b_ptr,
+            B.data.unsafe_ptr(),
             c_int(B.cols),
             c_double(0.0),
-            c_ptr,
+            C.data.unsafe_ptr(),
             c_int(N),
         )
         return C^
@@ -173,33 +147,7 @@ def gemm[
         var layout: c_int = 101  # CblasRowMajor
         var transa: c_int = 112 if trans_a else 111
         var transb: c_int = 112 if trans_b else 111
-        var a_ptr = Pointer[Scalar[dtype], origin_of(A.data)](
-            A.data.unsafe_ptr()
-        )
-        var b_ptr = Pointer[Scalar[dtype], origin_of(B.data)](
-            B.data.unsafe_ptr()
-        )
-        var c_ptr = Pointer[Scalar[dtype], origin_of(C.data)](
-            C.data.unsafe_ptr()
-        )
-        external_call[
-            "cblas_sgemm",
-            NoneType,
-            c_int,
-            c_int,
-            c_int,
-            c_int,
-            c_int,
-            c_int,
-            c_float,
-            Pointer[Scalar[dtype], origin_of(A.data)],
-            c_int,
-            Pointer[Scalar[dtype], origin_of(B.data)],
-            c_int,
-            c_float,
-            Pointer[Scalar[dtype], origin_of(C.data)],
-            c_int,
-        ](
+        external_call["cblas_sgemm", NoneType](
             layout,
             transa,
             transb,
@@ -207,12 +155,12 @@ def gemm[
             c_int(N),
             c_int(K),
             c_float(1.0),
-            a_ptr,
+            A.data.unsafe_ptr(),
             c_int(A.cols),
-            b_ptr,
+            B.data.unsafe_ptr(),
             c_int(B.cols),
             c_float(0.0),
-            c_ptr,
+            C.data.unsafe_ptr(),
             c_int(N),
         )
         return C^
@@ -387,37 +335,17 @@ def syrk[
         var layout: c_int = 101  # CblasRowMajor
         var uplo: c_int = 121  # CblasUpper
         var trans_flag: c_int = 112 if trans else 111
-        var a_ptr = Pointer[Scalar[dtype], origin_of(A.data)](
-            A.data.unsafe_ptr()
-        )
-        var c_ptr = Pointer[Scalar[dtype], origin_of(C.data)](
-            C.data.unsafe_ptr()
-        )
-        external_call[
-            "cblas_dsyrk",
-            NoneType,
-            c_int,
-            c_int,
-            c_int,
-            c_int,
-            c_int,
-            c_double,
-            Pointer[Scalar[dtype], origin_of(A.data)],
-            c_int,
-            c_double,
-            Pointer[Scalar[dtype], origin_of(C.data)],
-            c_int,
-        ](
+        external_call["cblas_dsyrk", NoneType](
             layout,
             uplo,
             trans_flag,
             c_int(n),
             c_int(k),
             c_double(1.0),
-            a_ptr,
+            A.data.unsafe_ptr(),
             c_int(A.cols),
             c_double(0.0),
-            c_ptr,
+            C.data.unsafe_ptr(),
             c_int(n),
         )
         var raw_c = C.data.unsafe_ptr()
@@ -433,37 +361,17 @@ def syrk[
         var layout: c_int = 101  # CblasRowMajor
         var uplo: c_int = 121  # CblasUpper
         var trans_flag: c_int = 112 if trans else 111
-        var a_ptr = Pointer[Scalar[dtype], origin_of(A.data)](
-            A.data.unsafe_ptr()
-        )
-        var c_ptr = Pointer[Scalar[dtype], origin_of(C.data)](
-            C.data.unsafe_ptr()
-        )
-        external_call[
-            "cblas_ssyrk",
-            NoneType,
-            c_int,
-            c_int,
-            c_int,
-            c_int,
-            c_int,
-            c_float,
-            Pointer[Scalar[dtype], origin_of(A.data)],
-            c_int,
-            c_float,
-            Pointer[Scalar[dtype], origin_of(C.data)],
-            c_int,
-        ](
+        external_call["cblas_ssyrk", NoneType](
             layout,
             uplo,
             trans_flag,
             c_int(n),
             c_int(k),
             c_float(1.0),
-            a_ptr,
+            A.data.unsafe_ptr(),
             c_int(A.cols),
             c_float(0.0),
-            c_ptr,
+            C.data.unsafe_ptr(),
             c_int(n),
         )
         var raw_c = C.data.unsafe_ptr()
@@ -683,21 +591,7 @@ def svd[
     var info: c_int = 0
 
     comptime if dtype == DType.float64:
-        info = external_call[
-            "LAPACKE_dgesdd",
-            c_int,
-            c_int,
-            c_char,
-            c_int,
-            c_int,
-            Pointer[Scalar[dtype], origin_of(A_copy.data)],
-            c_int,
-            Pointer[Scalar[dtype], origin_of(S)],
-            Pointer[Scalar[dtype], origin_of(U.data)],
-            c_int,
-            Pointer[Scalar[dtype], origin_of(Vt.data)],
-            c_int,
-        ](
+        info = external_call["LAPACKE_dgesdd", c_int](
             c_int(101),
             jobz,
             c_int(M),
@@ -711,21 +605,7 @@ def svd[
             c_int(N),
         )
     elif dtype == DType.float32:
-        info = external_call[
-            "LAPACKE_sgesdd",
-            c_int,
-            c_int,
-            c_char,
-            c_int,
-            c_int,
-            Pointer[Scalar[dtype], origin_of(A_copy.data)],
-            c_int,
-            Pointer[Scalar[dtype], origin_of(S)],
-            Pointer[Scalar[dtype], origin_of(U.data)],
-            c_int,
-            Pointer[Scalar[dtype], origin_of(Vt.data)],
-            c_int,
-        ](
+        info = external_call["LAPACKE_sgesdd", c_int](
             c_int(101),
             jobz,
             c_int(M),
@@ -769,16 +649,7 @@ def qr[
     var info_geqrf: c_int = 0
 
     comptime if dtype == DType.float64:
-        info_geqrf = external_call[
-            "LAPACKE_dgeqrf",
-            c_int,
-            c_int,
-            c_int,
-            c_int,
-            Pointer[Scalar[dtype], origin_of(A_qr.data)],
-            c_int,
-            Pointer[Scalar[dtype], origin_of(tau)],
-        ](
+        info_geqrf = external_call["LAPACKE_dgeqrf", c_int](
             c_int(101),
             c_int(M),
             c_int(N),
@@ -787,16 +658,7 @@ def qr[
             tau.unsafe_ptr(),
         )
     elif dtype == DType.float32:
-        info_geqrf = external_call[
-            "LAPACKE_sgeqrf",
-            c_int,
-            c_int,
-            c_int,
-            c_int,
-            Pointer[Scalar[dtype], origin_of(A_qr.data)],
-            c_int,
-            Pointer[Scalar[dtype], origin_of(tau)],
-        ](
+        info_geqrf = external_call["LAPACKE_sgeqrf", c_int](
             c_int(101),
             c_int(M),
             c_int(N),
@@ -826,17 +688,7 @@ def qr[
     var info_orgqr: c_int = 0
 
     comptime if dtype == DType.float64:
-        info_orgqr = external_call[
-            "LAPACKE_dorgqr",
-            c_int,
-            c_int,
-            c_int,
-            c_int,
-            c_int,
-            Pointer[Scalar[dtype], origin_of(Q.data)],
-            c_int,
-            Pointer[Scalar[dtype], origin_of(tau)],
-        ](
+        info_orgqr = external_call["LAPACKE_dorgqr", c_int](
             c_int(101),
             c_int(M),
             c_int(K),
@@ -846,17 +698,7 @@ def qr[
             tau.unsafe_ptr(),
         )
     elif dtype == DType.float32:
-        info_orgqr = external_call[
-            "LAPACKE_sorgqr",
-            c_int,
-            c_int,
-            c_int,
-            c_int,
-            c_int,
-            Pointer[Scalar[dtype], origin_of(Q.data)],
-            c_int,
-            Pointer[Scalar[dtype], origin_of(tau)],
-        ](
+        info_orgqr = external_call["LAPACKE_sorgqr", c_int](
             c_int(101),
             c_int(M),
             c_int(K),
@@ -900,15 +742,7 @@ def cholesky[
     var info: c_int = 0
 
     comptime if dtype == DType.float64:
-        info = external_call[
-            "LAPACKE_dpotrf",
-            c_int,
-            c_int,
-            c_char,
-            c_int,
-            Pointer[Scalar[dtype], origin_of(L.data)],
-            c_int,
-        ](
+        info = external_call["LAPACKE_dpotrf", c_int](
             c_int(101),
             uplo_char,
             c_int(N),
@@ -916,15 +750,7 @@ def cholesky[
             c_int(N),
         )
     elif dtype == DType.float32:
-        info = external_call[
-            "LAPACKE_spotrf",
-            c_int,
-            c_int,
-            c_char,
-            c_int,
-            Pointer[Scalar[dtype], origin_of(L.data)],
-            c_int,
-        ](
+        info = external_call["LAPACKE_spotrf", c_int](
             c_int(101),
             uplo_char,
             c_int(N),
@@ -1016,21 +842,7 @@ def lstsq[
     var info: c_int = 0
 
     comptime if dtype == DType.float64:
-        info = external_call[
-            "LAPACKE_dgelss",
-            c_int,
-            c_int,
-            c_int,
-            c_int,
-            c_int,
-            Pointer[Scalar[dtype], origin_of(A_copy.data)],
-            c_int,
-            Pointer[Scalar[dtype], origin_of(b_buf)],
-            c_int,
-            Pointer[Scalar[dtype], origin_of(s)],
-            c_double,
-            Pointer[c_int, origin_of(rank_buf)],
-        ](
+        info = external_call["LAPACKE_dgelss", c_int](
             c_int(101),
             c_int(M),
             c_int(N),
@@ -1040,25 +852,11 @@ def lstsq[
             b_buf.unsafe_ptr(),
             c_int(1),  # ldb = 1 for 1 column RHS in row-major layout
             s.unsafe_ptr(),
-            rcond,
+            c_double(rcond),
             rank_buf.unsafe_ptr(),
         )
     elif dtype == DType.float32:
-        info = external_call[
-            "LAPACKE_sgelss",
-            c_int,
-            c_int,
-            c_int,
-            c_int,
-            c_int,
-            Pointer[Scalar[dtype], origin_of(A_copy.data)],
-            c_int,
-            Pointer[Scalar[dtype], origin_of(b_buf)],
-            c_int,
-            Pointer[Scalar[dtype], origin_of(s)],
-            c_float,
-            Pointer[c_int, origin_of(rank_buf)],
-        ](
+        info = external_call["LAPACKE_sgelss", c_int](
             c_int(101),
             c_int(M),
             c_int(N),
@@ -1068,7 +866,7 @@ def lstsq[
             b_buf.unsafe_ptr(),
             c_int(1),
             s.unsafe_ptr(),
-            Float32(rcond),
+            c_float(Float32(rcond)),
             rank_buf.unsafe_ptr(),
         )
 
@@ -1117,18 +915,7 @@ def solve[
     var info: c_int = 0
 
     comptime if dtype == DType.float64:
-        info = external_call[
-            "LAPACKE_dgesv",
-            c_int,
-            c_int,
-            c_int,
-            c_int,
-            Pointer[Scalar[dtype], origin_of(A_copy.data)],
-            c_int,
-            Pointer[c_int, origin_of(ipiv)],
-            Pointer[Scalar[dtype], origin_of(b_copy)],
-            c_int,
-        ](
+        info = external_call["LAPACKE_dgesv", c_int](
             c_int(101),
             c_int(N),
             c_int(1),
@@ -1139,18 +926,7 @@ def solve[
             c_int(1),
         )
     elif dtype == DType.float32:
-        info = external_call[
-            "LAPACKE_sgesv",
-            c_int,
-            c_int,
-            c_int,
-            c_int,
-            Pointer[Scalar[dtype], origin_of(A_copy.data)],
-            c_int,
-            Pointer[c_int, origin_of(ipiv)],
-            Pointer[Scalar[dtype], origin_of(b_copy)],
-            c_int,
-        ](
+        info = external_call["LAPACKE_sgesv", c_int](
             c_int(101),
             c_int(N),
             c_int(1),
@@ -1212,18 +988,7 @@ def solve_cholesky[
     var info: c_int = 0
 
     comptime if dtype == DType.float64:
-        info = external_call[
-            "LAPACKE_dposv",
-            c_int,
-            c_int,
-            c_char,
-            c_int,
-            c_int,
-            Pointer[Scalar[dtype], origin_of(A_copy.data)],
-            c_int,
-            Pointer[Scalar[dtype], origin_of(b_copy)],
-            c_int,
-        ](
+        info = external_call["LAPACKE_dposv", c_int](
             c_int(101),
             uplo_char,
             c_int(N),
@@ -1234,18 +999,7 @@ def solve_cholesky[
             c_int(1),
         )
     elif dtype == DType.float32:
-        info = external_call[
-            "LAPACKE_sposv",
-            c_int,
-            c_int,
-            c_char,
-            c_int,
-            c_int,
-            Pointer[Scalar[dtype], origin_of(A_copy.data)],
-            c_int,
-            Pointer[Scalar[dtype], origin_of(b_copy)],
-            c_int,
-        ](
+        info = external_call["LAPACKE_sposv", c_int](
             c_int(101),
             uplo_char,
             c_int(N),
@@ -1298,16 +1052,7 @@ def inv[dtype: DType = DType.float64](A: Matrix[dtype]) raises -> Matrix[dtype]:
     var info_getri: c_int = 0
 
     comptime if dtype == DType.float64:
-        info_getrf = external_call[
-            "LAPACKE_dgetrf",
-            c_int,
-            c_int,
-            c_int,
-            c_int,
-            Pointer[Scalar[dtype], origin_of(A_inv.data)],
-            c_int,
-            Pointer[c_int, origin_of(ipiv)],
-        ](
+        info_getrf = external_call["LAPACKE_dgetrf", c_int](
             c_int(101),
             c_int(N),
             c_int(N),
@@ -1316,15 +1061,7 @@ def inv[dtype: DType = DType.float64](A: Matrix[dtype]) raises -> Matrix[dtype]:
             ipiv.unsafe_ptr(),
         )
         if info_getrf == 0:
-            info_getri = external_call[
-                "LAPACKE_dgetri",
-                c_int,
-                c_int,
-                c_int,
-                Pointer[Scalar[dtype], origin_of(A_inv.data)],
-                c_int,
-                Pointer[c_int, origin_of(ipiv)],
-            ](
+            info_getri = external_call["LAPACKE_dgetri", c_int](
                 c_int(101),
                 c_int(N),
                 A_inv.data.unsafe_ptr(),
@@ -1332,16 +1069,7 @@ def inv[dtype: DType = DType.float64](A: Matrix[dtype]) raises -> Matrix[dtype]:
                 ipiv.unsafe_ptr(),
             )
     elif dtype == DType.float32:
-        info_getrf = external_call[
-            "LAPACKE_sgetrf",
-            c_int,
-            c_int,
-            c_int,
-            c_int,
-            Pointer[Scalar[dtype], origin_of(A_inv.data)],
-            c_int,
-            Pointer[c_int, origin_of(ipiv)],
-        ](
+        info_getrf = external_call["LAPACKE_sgetrf", c_int](
             c_int(101),
             c_int(N),
             c_int(N),
@@ -1350,15 +1078,7 @@ def inv[dtype: DType = DType.float64](A: Matrix[dtype]) raises -> Matrix[dtype]:
             ipiv.unsafe_ptr(),
         )
         if info_getrf == 0:
-            info_getri = external_call[
-                "LAPACKE_sgetri",
-                c_int,
-                c_int,
-                c_int,
-                Pointer[Scalar[dtype], origin_of(A_inv.data)],
-                c_int,
-                Pointer[c_int, origin_of(ipiv)],
-            ](
+            info_getri = external_call["LAPACKE_sgetri", c_int](
                 c_int(101),
                 c_int(N),
                 A_inv.data.unsafe_ptr(),
@@ -1422,17 +1142,7 @@ def eigh[
     var info: c_int = 0
 
     comptime if dtype == DType.float64:
-        info = external_call[
-            "LAPACKE_dsyevd",
-            c_int,
-            c_int,
-            c_char,
-            c_char,
-            c_int,
-            Pointer[Scalar[dtype], origin_of(A_copy.data)],
-            c_int,
-            Pointer[Scalar[dtype], origin_of(eigenvalues)],
-        ](
+        info = external_call["LAPACKE_dsyevd", c_int](
             c_int(101),
             jobz,
             uplo_char,
@@ -1442,17 +1152,7 @@ def eigh[
             eigenvalues.unsafe_ptr(),
         )
     elif dtype == DType.float32:
-        info = external_call[
-            "LAPACKE_ssyevd",
-            c_int,
-            c_int,
-            c_char,
-            c_char,
-            c_int,
-            Pointer[Scalar[dtype], origin_of(A_copy.data)],
-            c_int,
-            Pointer[Scalar[dtype], origin_of(eigenvalues)],
-        ](
+        info = external_call["LAPACKE_ssyevd", c_int](
             c_int(101),
             jobz,
             uplo_char,

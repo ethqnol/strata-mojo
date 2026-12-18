@@ -75,7 +75,7 @@ struct BufferWriter:
     def save_to_file(self, path: String) raises:
         var f = open(path, "w")
         f.write_bytes(Span(self.buffer))
-        f.close()
+        f^.close()
 
 
 struct BufferReader:
@@ -93,8 +93,8 @@ struct BufferReader:
     def from_file(path: String) raises -> Self:
         var f = open(path, "r")
         var bytes = f.read_bytes()
-        f.close()
-        return BufferReader(bytes^)
+        f^.close()
+        return BufferReader(bytes)
 
     def read_byte(mut self) raises -> UInt8:
         if self.cursor >= len(self.buffer):

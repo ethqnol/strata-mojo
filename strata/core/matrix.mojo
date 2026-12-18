@@ -119,19 +119,19 @@ struct Matrix[dtype: DType = DType.float64](
     def shape(self) -> Tuple[Int, Int]:
         return (self.rows, self.cols)
 
-    def view(ref self) -> MatrixView[Self.dtype, origin_of(self.data)]:
-        return MatrixView[Self.dtype, origin_of(self.data)](
+    def view(ref self) -> MatrixView[Self.dtype, origin_of(self.data[0])]:
+        return MatrixView[Self.dtype, origin_of(self.data[0])](
             self.data.unsafe_ptr(), self.rows, self.cols, self.cols, 1
         )
 
     def slice_rows(
         ref self, start_row: Int, end_row: Int
-    ) raises -> MatrixView[Self.dtype, origin_of(self.data)]:
+    ) raises -> MatrixView[Self.dtype, origin_of(self.data[0])]:
         return self.view().slice_rows(start_row, end_row)
 
     def slice_cols(
         ref self, start_col: Int, end_col: Int
-    ) raises -> MatrixView[Self.dtype, origin_of(self.data)]:
+    ) raises -> MatrixView[Self.dtype, origin_of(self.data[0])]:
         return self.view().slice_cols(start_col, end_col)
 
     def slice_2d(
@@ -140,7 +140,7 @@ struct Matrix[dtype: DType = DType.float64](
         end_row: Int,
         start_col: Int,
         end_col: Int,
-    ) raises -> MatrixView[Self.dtype, origin_of(self.data)]:
+    ) raises -> MatrixView[Self.dtype, origin_of(self.data[0])]:
         return self.view().slice_2d(start_row, end_row, start_col, end_col)
 
     def __getitem__(self, r: Int, c: Int) -> Scalar[Self.dtype]:
