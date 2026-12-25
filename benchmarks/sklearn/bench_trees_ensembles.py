@@ -2,9 +2,12 @@ import json
 from pathlib import Path
 import sys
 import time
+from sklearn.base import clone
 from sklearn.ensemble import (
     HistGradientBoostingClassifier,
     HistGradientBoostingRegressor,
+    VotingClassifier,
+    VotingRegressor,
     RandomForestClassifier,
     RandomForestRegressor,
 )
@@ -22,9 +25,9 @@ from bench_utils import (
 )
 
 
-def run_decision_tree_classifier(X, y, warmups, iters):
+def benchmark_classifier(prototype, name, X, y, warmups, iters):
     for _ in range(warmups):
-        clf = DecisionTreeClassifier(max_depth=10, random_state=42)
+        clf = clone(prototype)
         clf.fit(X, y)
         _ = clf.predict(X)
 
@@ -32,7 +35,7 @@ def run_decision_tree_classifier(X, y, warmups, iters):
     last_acc = 0.0
 
     for _ in range(iters):
-        clf = DecisionTreeClassifier(max_depth=10, random_state=42)
+        clf = clone(prototype)
         t0 = time.perf_counter_ns()
         clf.fit(X, y)
         t1 = time.perf_counter_ns()
@@ -45,13 +48,13 @@ def run_decision_tree_classifier(X, y, warmups, iters):
 
         last_acc = float(accuracy_score(y, preds))
 
-    print(json.dumps(compute_stats("DecisionTreeClassifier", "fit", X.shape[0], X.shape[1], fit_times, "accuracy", last_acc)))
-    print(json.dumps(compute_stats("DecisionTreeClassifier", "predict", X.shape[0], X.shape[1], pred_times, "accuracy", last_acc)))
+    print(json.dumps(compute_stats(name, "fit", X.shape[0], X.shape[1], fit_times, "accuracy", last_acc)))
+    print(json.dumps(compute_stats(name, "predict", X.shape[0], X.shape[1], pred_times, "accuracy", last_acc)))
 
 
-def run_decision_tree_regressor(X, y, warmups, iters):
+def benchmark_regressor(prototype, name, X, y, warmups, iters):
     for _ in range(warmups):
-        reg = DecisionTreeRegressor(max_depth=10, random_state=42)
+        reg = clone(prototype)
         reg.fit(X, y)
         _ = reg.predict(X)
 
@@ -59,7 +62,7 @@ def run_decision_tree_regressor(X, y, warmups, iters):
     last_r2 = 0.0
 
     for _ in range(iters):
-        reg = DecisionTreeRegressor(max_depth=10, random_state=42)
+        reg = clone(prototype)
         t0 = time.perf_counter_ns()
         reg.fit(X, y)
         t1 = time.perf_counter_ns()
@@ -72,8 +75,8 @@ def run_decision_tree_regressor(X, y, warmups, iters):
 
         last_r2 = float(r2_score(y, preds))
 
-    print(json.dumps(compute_stats("DecisionTreeRegressor", "fit", X.shape[0], X.shape[1], fit_times, "r2_score", last_r2)))
-    print(json.dumps(compute_stats("DecisionTreeRegressor", "predict", X.shape[0], X.shape[1], pred_times, "r2_score", last_r2)))
+    print(json.dumps(compute_stats(name, "fit", X.shape[0], X.shape[1], fit_times, "r2_score", last_r2)))
+    print(json.dumps(compute_stats(name, "predict", X.shape[0], X.shape[1], pred_times, "r2_score", last_r2)))
 
 
 def run_random_forest_classifier(X, y, warmups, iters):
@@ -249,8 +252,33 @@ def main():
         clf_X, clf_y = make_synthetic_classification(samples, features, n_classes=2, seed=42)
         reg_X, reg_y = make_synthetic_regression(samples, features, seed=42)
 
-    run_decision_tree_classifier(clf_X, clf_y, warmups, iters)
-    run_decision_tree_regressor(reg_X, reg_y, warmups, iters)
+    benchmark_classifier(
+        DecisionTreeClassifier(max_depth=10, random_state=42),
+        "DecisionTreeClassifier", clf_X, clf_y, warmups, iters,
+    )
+    classifiers = [
+        (f"tree_{depth}", DecisionTreeClassifier(max_depth=depth, random_state=42))
+        for depth in (2, 4, 6)
+    ]
+    # Same thresholded regression target as the Mojo voting cases.
+    voting_y = (reg_y > 0).astype("int32")
+    for mode in ("hard", "soft"):
+        benchmark_classifier(
+            VotingClassifier(classifiers, voting=mode, weights=[2, 2, 3]),
+            f"VotingClassifier-{mode}", reg_X, voting_y, warmups, iters,
+        )
+    benchmark_regressor(
+        DecisionTreeRegressor(max_depth=10, random_state=42),
+        "DecisionTreeRegressor", reg_X, reg_y, warmups, iters,
+    )
+    regressors = [
+        (f"tree_{depth}", DecisionTreeRegressor(max_depth=depth, random_state=42))
+        for depth in (2, 4, 6)
+    ]
+    benchmark_regressor(
+        VotingRegressor(regressors, weights=[2, 2, 3]),
+        "VotingRegressor", reg_X, reg_y, warmups, iters,
+    )
     run_random_forest_classifier(clf_X, clf_y, warmups, iters)
     run_random_forest_regressor(reg_X, reg_y, warmups, iters)
     run_hist_gradient_boosting_classifier(clf_X, clf_y, warmups, iters)

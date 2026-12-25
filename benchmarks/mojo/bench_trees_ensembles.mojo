@@ -2,8 +2,12 @@ from std.time import perf_counter_ns
 from std.sys import argv
 from strata import (
     Matrix,
+    Classifier,
+    Regressor,
     DecisionTreeClassifier,
     DecisionTreeRegressor,
+    VotingClassifier,
+    VotingRegressor,
     RandomForestClassifier,
     RandomForestRegressor,
     HistGradientBoostingClassifier,
@@ -21,14 +25,18 @@ from benchmarks.mojo.bench_utils import (
 )
 
 
-def run_decision_tree_classifier(
+def benchmark_classifier[
+    T: Classifier
+](
+    prototype: T,
+    name: String,
     X: Matrix[DType.float64],
     y: List[Scalar[DType.int32]],
     warmups: Int,
     iters: Int,
 ) raises:
     for _ in range(warmups):
-        var clf = DecisionTreeClassifier(max_depth=10, random_state=42)
+        var clf = prototype.copy()
         clf.fit(X, y)
         _ = clf.predict(X)
 
@@ -37,7 +45,7 @@ def run_decision_tree_classifier(
     var last_acc: Float64 = 0.0
 
     for _ in range(iters):
-        var clf = DecisionTreeClassifier(max_depth=10, random_state=42)
+        var clf = prototype.copy()
         var t0 = perf_counter_ns()
         clf.fit(X, y)
         var t1 = perf_counter_ns()
@@ -52,7 +60,7 @@ def run_decision_tree_classifier(
 
     print(
         fit_timer.compute_stats(
-            "DecisionTreeClassifier",
+            name,
             "fit",
             X.rows,
             X.cols,
@@ -62,7 +70,7 @@ def run_decision_tree_classifier(
     )
     print(
         pred_timer.compute_stats(
-            "DecisionTreeClassifier",
+            name,
             "predict",
             X.rows,
             X.cols,
@@ -72,14 +80,18 @@ def run_decision_tree_classifier(
     )
 
 
-def run_decision_tree_regressor(
+def benchmark_regressor[
+    T: Regressor
+](
+    prototype: T,
+    name: String,
     X: Matrix[DType.float64],
     y: List[Scalar[DType.float64]],
     warmups: Int,
     iters: Int,
 ) raises:
     for _ in range(warmups):
-        var reg = DecisionTreeRegressor(max_depth=10, random_state=42)
+        var reg = prototype.copy()
         reg.fit(X, y)
         _ = reg.predict(X)
 
@@ -88,7 +100,7 @@ def run_decision_tree_regressor(
     var last_r2: Float64 = 0.0
 
     for _ in range(iters):
-        var reg = DecisionTreeRegressor(max_depth=10, random_state=42)
+        var reg = prototype.copy()
         var t0 = perf_counter_ns()
         reg.fit(X, y)
         var t1 = perf_counter_ns()
@@ -103,12 +115,12 @@ def run_decision_tree_regressor(
 
     print(
         fit_timer.compute_stats(
-            "DecisionTreeRegressor", "fit", X.rows, X.cols, "r2_score", last_r2
+            name, "fit", X.rows, X.cols, "r2_score", last_r2
         ).to_json()
     )
     print(
         pred_timer.compute_stats(
-            "DecisionTreeRegressor",
+            name,
             "predict",
             X.rows,
             X.cols,
@@ -404,8 +416,55 @@ def main() raises:
         reg_X = r_data[0].copy()
         reg_y = r_data[1].copy()
 
-    run_decision_tree_classifier(clf_X, clf_y, warmups, iters)
-    run_decision_tree_regressor(reg_X, reg_y, warmups, iters)
+    benchmark_classifier(
+        DecisionTreeClassifier(max_depth=10, random_state=42),
+        "DecisionTreeClassifier",
+        clf_X,
+        clf_y,
+        warmups,
+        iters,
+    )
+    # A threshold on the multi-feature regression target lets the trees disagree.
+    var voting_y = List[Int32](capacity=reg_X.rows)
+    for target in reg_y:
+        voting_y.append(Int32(target > 0))
+    for mode in [String("hard"), String("soft")]:
+        var ensemble = VotingClassifier(
+            (
+                DecisionTreeClassifier(max_depth=2, random_state=42),
+                DecisionTreeClassifier(max_depth=4, random_state=42),
+                DecisionTreeClassifier(max_depth=6, random_state=42),
+            ),
+            voting=mode,
+            weights=[2, 2, 3],
+        )
+        benchmark_classifier(
+            ensemble,
+            "VotingClassifier-" + mode,
+            reg_X,
+            voting_y,
+            warmups,
+            iters,
+        )
+    benchmark_regressor(
+        DecisionTreeRegressor(max_depth=10, random_state=42),
+        "DecisionTreeRegressor",
+        reg_X,
+        reg_y,
+        warmups,
+        iters,
+    )
+    var ensemble = VotingRegressor(
+        (
+            DecisionTreeRegressor(max_depth=2, random_state=42),
+            DecisionTreeRegressor(max_depth=4, random_state=42),
+            DecisionTreeRegressor(max_depth=6, random_state=42),
+        ),
+        weights=[2, 2, 3],
+    )
+    benchmark_regressor(
+        ensemble, "VotingRegressor", reg_X, reg_y, warmups, iters
+    )
     run_random_forest_classifier(clf_X, clf_y, warmups, iters)
     run_random_forest_regressor(reg_X, reg_y, warmups, iters)
     run_hist_gradient_boosting_classifier(clf_X, clf_y, warmups, iters)
