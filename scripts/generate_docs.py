@@ -124,6 +124,7 @@ MODULE_METADATA = {
             "ensemble/hist_gradient_boosting_regressor.mojo",
             "ensemble/hist_gradient_boosting_classifier.mojo",
             "ensemble/bagging.mojo",
+            "ensemble/voting.mojo",
         ]
     },
     "naive_bayes": {

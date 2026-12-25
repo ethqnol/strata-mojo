@@ -65,6 +65,7 @@ pixi run test-pipelines           # Estimator and Transformer pipelines
 pixi run test-preprocessing       # Scalers, encoders, imputers
 pixi run test-tree                # Decision trees and splitters
 pixi run test-ensemble            # Random forests, bagging, and HistGradientBoosting
+pixi run test-voting              # Weighted classifier and regressor ensembles
 pixi run test-bagging             # BaggingClassifier, BaggingRegressor, and OOB scores
 pixi run test-kmodes              # Categorical KModes clustering, Cao/Huang/random inits
 pixi run test-optics              # OPTICS reachability ordering, xi and DBSCAN-style extraction
@@ -236,7 +237,7 @@ Current implementation status and release roadmap:
   - [x] `GaussianMixture` (Expectation-Maximization with full, tied, diagonal, and spherical covariances).
   - [x] `CategoricalNB` (discrete categorical feature support).
 - [ ] **Ensemble Meta-Estimators**:
-  - [ ] `VotingClassifier` & `VotingRegressor` (hard and soft voting).
+  - [x] `VotingClassifier` (weighted hard and soft voting) & `VotingRegressor` (weighted averaging).
   - [ ] `StackingClassifier` & `StackingRegressor` (multi-layer stacked generalizations).
   - [x] `BaggingClassifier` & `BaggingRegressor`.
 
