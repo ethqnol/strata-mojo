@@ -55,6 +55,8 @@ trait Classifier(Estimator):
     def predict_proba[
         feat_dtype: DType
     ](self, X: Matrix[feat_dtype]) raises -> Matrix[feat_dtype]:
+        """Return probabilities in ascending order of the fitted class labels.
+        """
         ...
 
 

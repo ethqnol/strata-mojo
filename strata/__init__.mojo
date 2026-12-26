@@ -142,6 +142,8 @@ from .ensemble import (
     HistGradientBoostingClassifier,
     BaggingClassifier,
     BaggingRegressor,
+    VotingClassifier,
+    VotingRegressor,
 )
 from .neighbors import (
     euclidean_distance,
