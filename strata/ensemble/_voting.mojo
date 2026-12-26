@@ -56,7 +56,12 @@ def encode_targets[
     for value in y:
         comptime if dtype.is_floating_point():
             var x = Float64(value)
-            if x < -9223372036854775808.0 or x >= 9223372036854775808.0:
+            if (
+                isnan(x)
+                or isinf(x)
+                or x < -9223372036854775808.0
+                or x >= 9223372036854775808.0
+            ):
                 raise InvalidParameterError.error(
                     "y", "label outside Int range"
                 )

@@ -52,10 +52,13 @@ struct VotingRegressor[
 
     Examples:
         ```mojo
-        from strata import VotingRegressor, DecisionTreeRegressor
+        from strata import VotingRegressor, DecisionTreeRegressor, Matrix
 
-        var model = VotingRegressor((DecisionTreeRegressor(max_depth=1),
-                                    DecisionTreeRegressor(max_depth=3)))
+        var model = VotingRegressor(
+            (DecisionTreeRegressor(max_depth=1), DecisionTreeRegressor(max_depth=3))
+        )
+        model.fit(X_train, y_train)
+        var preds = model.predict(X_test)
         ```
     """
 
@@ -71,14 +74,22 @@ struct VotingRegressor[
         weights: List[Float64] = List[Float64](
             length=len(Self.Members), fill=1.0
         ),
-    ):
+    ) raises:
         """Configure a voting ensemble.
 
         Args:
             estimators: Nonempty tuple of unfitted estimator prototypes.
             weights: One finite nonnegative weight per member. Defaults to ones.
+
+        Raises:
+            InvalidParameterError: If `weights` has wrong length, contains
+                negative/non-finite entries, or sums to zero.
         """
+        comptime assert (
+            len(Self.Members) > 0
+        ), "VotingRegressor requires at least one member"
         check_floating_dtype[Self.compute_dtype, "VotingRegressor"]()
+        _ = normalized_weights(weights, len(Self.Members))
         self.estimators = estimators.copy()
         self.estimators_ = estimators.copy()
         self.weights = weights.copy()
@@ -113,6 +124,10 @@ struct VotingRegressor[
         Args:
             X: Training feature matrix.
             y: One target per sample.
+
+        Raises:
+            InvalidParameterError: If `weights` are invalid or inputs contain NaN/Inf.
+            DimensionMismatchError: If `X` is empty or `X.rows != len(y)`.
         """
         check_X_y(X, y)
         _ = normalized_weights(self.weights, len(Self.Members))
@@ -134,6 +149,12 @@ struct VotingRegressor[
 
         Returns:
             One prediction per row, in the input feature dtype.
+
+        Raises:
+            NotFittedError: If called before `fit`.
+            DimensionMismatchError: If `X.cols != n_features_in_` or `X` is empty.
+            InvalidParameterError: If `feat_dtype` is not floating-point, `weights`
+                are invalid, or inputs/predictions contain NaN/Inf.
         """
         check_predict("VotingRegressor", self.is_fitted, self.n_features_in_, X)
         comptime if not feat_dtype.is_floating_point():
@@ -226,10 +247,14 @@ struct VotingClassifier[
 
     Examples:
         ```mojo
-        from strata import VotingClassifier, DecisionTreeClassifier
+        from strata import VotingClassifier, DecisionTreeClassifier, Matrix
 
-        var model = VotingClassifier((DecisionTreeClassifier(max_depth=1),
-                                    DecisionTreeClassifier(max_depth=3)))
+        var model = VotingClassifier(
+            (DecisionTreeClassifier(max_depth=1), DecisionTreeClassifier(max_depth=3)),
+            voting="soft",
+        )
+        model.fit(X_train, y_train)
+        var preds = model.predict(X_test)
         ```
     """
 
@@ -248,15 +273,25 @@ struct VotingClassifier[
         weights: List[Float64] = List[Float64](
             length=len(Self.Members), fill=1.0
         ),
-    ):
+    ) raises:
         """Configure a voting ensemble.
 
         Args:
             estimators: Nonempty tuple of unfitted estimator prototypes.
             voting: Use "hard" or "soft" voting.
             weights: One finite nonnegative weight per member. Defaults to ones.
+
+        Raises:
+            InvalidParameterError: If `voting` is not `"hard"` or `"soft"`, or
+                if `weights` are invalid.
         """
+        comptime assert (
+            len(Self.Members) > 0
+        ), "VotingClassifier requires at least one member"
         check_floating_dtype[Self.compute_dtype, "VotingClassifier"]()
+        if voting != "hard" and voting != "soft":
+            raise InvalidParameterError.error("voting", "expected hard or soft")
+        _ = normalized_weights(weights, len(Self.Members))
         self.estimators = estimators.copy()
         self.estimators_ = estimators.copy()
         self.weights = weights.copy()
@@ -301,6 +336,11 @@ struct VotingClassifier[
         Args:
             X: Training feature matrix.
             y: One target per sample.
+
+        Raises:
+            InvalidParameterError: If `voting`, `weights`, or target labels are
+                invalid, or if inputs contain NaN/Inf.
+            DimensionMismatchError: If `X` is empty or `X.rows != len(y)`.
         """
         check_X_y(X, y)
         _ = normalized_weights(self.weights, len(Self.Members))
@@ -365,6 +405,14 @@ struct VotingClassifier[
 
         Returns:
             One original class label per row.
+
+        Raises:
+            NotFittedError: If called before `fit`.
+            DimensionMismatchError: If `X.cols != n_features_in_` or `X` is empty.
+            InvalidParameterError: If `voting` or `weights` are invalid, or `X`
+                contains NaN/Inf.
+            DataConversionError: If a member returns an out-of-range class or
+                invalid probability.
         """
         var scores = self._scores(X)
         var labels = List[Int](capacity=X.rows)
@@ -380,11 +428,16 @@ struct VotingClassifier[
         Args:
             X: Floating feature matrix with the training feature count.
 
-        Raises:
-            InvalidParameterError: For hard voting or integer feature dtype.
-
         Returns:
             Probability matrix with one row per sample.
+
+        Raises:
+            NotFittedError: If called before `fit`.
+            InvalidParameterError: For hard voting, integer feature dtype,
+                invalid `weights`, or NaN/Inf inputs.
+            DimensionMismatchError: If `X.cols != n_features_in_` or member
+                probability shapes do not match.
+            DataConversionError: If a member returns a probability outside $[0, 1]$.
         """
         check_is_fitted("VotingClassifier", self.is_fitted)
         if self.voting != "soft":
@@ -437,6 +490,8 @@ struct VotingClassifier[
         if fitted > 1 or features < 0 or (features > 0) != Bool(fitted):
             raise DataConversionError.error("inconsistent voting fit state")
         var mode = reader.read_string()
+        if mode != "hard" and mode != "soft":
+            raise DataConversionError.error("invalid voting mode")
         var class_count = read_count(reader)
         if (class_count > 0) != Bool(fitted):
             raise DataConversionError.error("inconsistent voting class count")
@@ -450,7 +505,6 @@ struct VotingClassifier[
             classes.append(label)
         var prototypes = MemberReader[*Self.Members].read(reader)
         var model = Self(prototypes, weights=weights, voting=mode)
-        model._check_mode()
         model.classes_ = classes^
         if fitted:
             model.estimators_ = MemberReader[*Self.Members].read(reader)
